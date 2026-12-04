@@ -1170,6 +1170,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       // Подкасты в музыкальный KumaFlow Brain не пишем, но в аналитику — да.
       unawaited(_recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
     }
+    if (!earlyEnded && !isPodcast && _currentSong != null) {
+      _brainEvent(_currentSong!.id, 'complete', positionSec: _duration.inSeconds);
+    }
 
     // Auto re-score on a completed listen: update the shared feedback streams
     // and MAB arms so the *next* playlist generation reflects the new listen
@@ -1213,6 +1216,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Fallback for single-song mode
     if (_repeatMode == RepeatMode.one ||
         (_repeatMode == RepeatMode.all && _queue.length == 1)) {
+      if (_currentSong != null) {
+        _brainEvent(_currentSong!.id, 'replay', positionSec: 0);
+      }
       await seek(Duration.zero);
       await play();
     } else if (_currentIndex < _queue.length - 1 ||
@@ -1252,6 +1258,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _behaviorTracker.logAbandon(prev.id, played, genre: prev.genre);
       _mlStore.recordAbandon(prev.id);
       _mlService.recordAbandon(prev.id, song: prev);
+      _brainEvent(prev.id, 'abandon', positionSec: played);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (prev.artistId != null) {
         _multiArmedBandit.recordReward(
@@ -1309,6 +1316,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Abandon signal: previous track left at 5–80% without an explicit skip
     // (direct pick / queue jump). Skip-logged tracks are excluded via guard.
     _logAbandonIfNeeded();
+    _brainEvent(song.id, 'play', positionSec: initialPosition?.inSeconds ?? 0);
 
     // Jukebox mode: send to server instead of playing locally.
     if (_jukeboxService.enabled) {
@@ -1963,6 +1971,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _mlService.recordSeekBack(song.id, song: song);
       _timeAwareHistory.logPlay(song.id, DateTime.now().hour);
       _moodDriftDetector.logPositiveInteraction(song.id);
+      _brainEvent(song.id, 'seek_back', positionSec: after.inSeconds);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (song.artistId != null) {
         _multiArmedBandit.recordReward(

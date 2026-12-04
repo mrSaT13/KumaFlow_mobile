@@ -16,6 +16,9 @@ class ServerConfig {
   final String serverFamily;
   final String? apiToken;
   final String? userId;
+  /// OpenSubsonic API key (Navidrome 0.65+ apiKeyAuthentication). When set,
+  /// requests authenticate with `apiKey` only (no u/t/s/p).
+  final String? subsonicApiKey;
 
   /// Дополнительные (запасные) адреса того же сервера.
   final List<String> backupUrls;
@@ -43,6 +46,7 @@ class ServerConfig {
     this.serverFamily = 'subsonic',
     this.apiToken,
     this.userId,
+    this.subsonicApiKey,
     this.backupUrls = const [],
     this.activeUrl,
     this.localUrl,
@@ -147,6 +151,7 @@ class ServerConfig {
       serverFamily: json['serverFamily'] as String? ?? 'subsonic',
       apiToken: json['apiToken'] as String?,
       userId: json['userId'] as String?,
+      subsonicApiKey: json['subsonicApiKey'] as String?,
       backupUrls: backups,
       activeUrl: (active != null && active.isNotEmpty) ? active : null,
       // Для обратной совместимости оставляем localUrl, если был.
@@ -171,6 +176,7 @@ class ServerConfig {
       'serverFamily': serverFamily,
       'apiToken': apiToken,
       'userId': userId,
+      'subsonicApiKey': subsonicApiKey,
       'backupUrls': backupUrls,
       'activeUrl': activeUrl,
       // Совместимость со старыми версиями: localUrl = первый запасной, если есть.
@@ -194,6 +200,8 @@ class ServerConfig {
     String? serverFamily,
     String? apiToken,
     String? userId,
+    String? subsonicApiKey,
+    bool clearSubsonicApiKey = false,
     List<String>? backupUrls,
     String? activeUrl,
     bool clearActiveUrl = false,
@@ -221,6 +229,8 @@ class ServerConfig {
       serverFamily: serverFamily ?? this.serverFamily,
       apiToken: apiToken ?? this.apiToken,
       userId: userId ?? this.userId,
+      subsonicApiKey:
+          clearSubsonicApiKey ? null : (subsonicApiKey ?? this.subsonicApiKey),
       backupUrls: backupUrls ?? this.backupUrls,
       activeUrl: clearActiveUrl ? null : (activeUrl ?? this.activeUrl),
       localUrl: clearLocalUrl ? null : (localUrl ?? this.localUrl),
@@ -228,6 +238,9 @@ class ServerConfig {
   }
 
   bool get isValid {
-    return serverUrl.isNotEmpty && username.isNotEmpty && password.isNotEmpty;
+    if (serverUrl.isEmpty) return false;
+    final hasApiKey = subsonicApiKey != null && subsonicApiKey!.trim().isNotEmpty;
+    if (serverFamily == 'subsonic' && hasApiKey) return true;
+    return username.isNotEmpty && password.isNotEmpty;
   }
 }

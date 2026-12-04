@@ -411,6 +411,7 @@ class AuthProvider extends ChangeNotifier {
     String? clientCertificatePassword,
     String? profileName,
     String serverFamily = 'subsonic',
+    String? subsonicApiKey,
   }) async {
     debugPrint(
         '[Auth] login: user=$username server=$serverUrl family=$serverFamily');
@@ -485,6 +486,7 @@ class AuthProvider extends ChangeNotifier {
       serverFamily: serverFamily,
       apiToken: jellyfinToken,
       userId: jellyfinUserId,
+      subsonicApiKey: subsonicApiKey,
     );
 
     await _subsonicService.configure(config);
@@ -504,13 +506,31 @@ class AuthProvider extends ChangeNotifier {
         debugPrint(
             '[Auth] Login OK — type=${pingResult.serverType} version=${pingResult.serverVersion}');
         debugPrint('[Auth] State: authenticating → authenticated');
-        final updatedConfig = config.copyWith(
+        var updatedConfig = config.copyWith(
           serverType: pingResult.serverType,
           serverVersion: pingResult.serverVersion,
         );
+
+        // For OpenSubsonic API key auth the username may be unknown; resolve it.
+        final hasApiKey = subsonicApiKey != null && subsonicApiKey.trim().isNotEmpty;
+        if (hasApiKey && updatedConfig.username.trim().isEmpty) {
+          try {
+            final info = await _subsonicService.getTokenInfo();
+            final resolvedUser = (info?['username'] ?? info?['user'] ?? info?['name'])
+                ?.toString()
+                .trim();
+            if (resolvedUser != null && resolvedUser.isNotEmpty) {
+              updatedConfig = updatedConfig.copyWith(username: resolvedUser);
+            }
+          } catch (e) {
+            debugPrint('[Auth] tokenInfo username resolve failed: $e');
+          }
+        }
         _config = updatedConfig;
         await _storageService.saveServerConfig(updatedConfig);
-        await _storageService.saveUsername(username);
+        if (updatedConfig.username.trim().isNotEmpty) {
+          await _storageService.saveUsername(updatedConfig.username);
+        }
         _state = AuthState.authenticated;
         notifyListeners();
 

@@ -1,7 +1,7 @@
-name: kumaflow
+﻿name: kumaflow
 description: "KumaFlow - Music Streaming Player"
 publish_to: 'none'
-version: 3.7.59+2098
+version: 3.7.60+2099
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

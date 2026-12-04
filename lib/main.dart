@@ -427,6 +427,7 @@ void main() async {
       if (ctx != null) {
         // ignore: use_build_context_synchronously
         Provider.of<PlayerProvider>(ctx, listen: false).attachBrain(brainBridge);
+        Provider.of<LibraryProvider>(ctx, listen: false).attachBrain(brainBridge);
       }
     } catch (e) {
       debugPrint('[Init] attachBrain failed: $e');
@@ -560,6 +561,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
       try {
         final brain = Provider.of<KumaFlowBrainBridge>(context, listen: false);
         Provider.of<PlayerProvider>(context, listen: false).attachBrain(brain);
+        Provider.of<LibraryProvider>(context, listen: false).attachBrain(brain);
       } catch (e) {
         debugPrint('[AuthWrapper] attachBrain failed: $e');
       }

@@ -35,12 +35,16 @@ class _LoginScreenState extends State<LoginScreen> {
   final _serverController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _apiKeyController = TextEditingController();
   final _serverFocusNode = FocusNode();
   final _usernameFocusNode = FocusNode();
   final _passwordFocusNode = FocusNode();
+  final _apiKeyFocusNode = FocusNode();
   bool _useLegacyAuth = false;
+  bool _useApiKeyAuth = false;
   bool _allowSelfSignedCertificates = false;
   bool _obscurePassword = true;
+  bool _obscureApiKey = true;
   bool _showAdvancedOptions = false;
   String _serverFamily = 'subsonic'; // 'subsonic' | 'jellyfin' | 'youtube'
   String? _customCertificatePath;
@@ -64,6 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _serverController.addListener(_clearError);
     _usernameController.addListener(_clearError);
     _passwordController.addListener(_clearError);
+    _apiKeyController.addListener(_clearError);
     _profileNameController.addListener(_clearError);
   }
 
@@ -247,15 +252,18 @@ class _LoginScreenState extends State<LoginScreen> {
     _serverController.removeListener(_clearError);
     _usernameController.removeListener(_clearError);
     _passwordController.removeListener(_clearError);
+    _apiKeyController.removeListener(_clearError);
     _profileNameController.removeListener(_clearError);
     _serverController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _apiKeyController.dispose();
     _profileNameController.dispose();
     _clientCertPasswordController.dispose();
     _serverFocusNode.dispose();
     _usernameFocusNode.dispose();
     _passwordFocusNode.dispose();
+    _apiKeyFocusNode.dispose();
     super.dispose();
   }
 
@@ -358,11 +366,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final profileName = _profileNameController.text.trim();
+    final useApiKey = _serverFamily == 'subsonic' && _useApiKeyAuth;
+    final apiKey = _apiKeyController.text.trim();
     final success = await authProvider.login(
       serverUrl: serverUrl,
       username: _usernameController.text.trim(),
-      password: _passwordController.text,
-      useLegacyAuth: _useLegacyAuth,
+      password: useApiKey ? '' : _passwordController.text,
+      useLegacyAuth: useApiKey ? false : _useLegacyAuth,
       allowSelfSignedCertificates: _allowSelfSignedCertificates,
       customCertificatePath: _customCertificatePath,
       clientCertificatePath: _clientCertificatePath,
@@ -371,6 +381,7 @@ class _LoginScreenState extends State<LoginScreen> {
           : _clientCertPasswordController.text,
       profileName: profileName.isEmpty ? null : profileName,
       serverFamily: _serverFamily,
+      subsonicApiKey: useApiKey && apiKey.isNotEmpty ? apiKey : null,
     );
 
     if (!success && mounted) {
@@ -590,6 +601,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     onChanged: (v) => setState(() {
                       _serverFamily = v;
                       _useLegacyAuth = false;
+                      if (v != 'subsonic') _useApiKeyAuth = false;
                     }),
                   ),
                   const SizedBox(height: 16),
@@ -701,9 +713,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       autocorrect: false,
                       textInputAction: TextInputAction.next,
                       style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 15),
-                      onFieldSubmitted: (_) => _passwordFocusNode.requestFocus(),
+                      onFieldSubmitted: (_) => (_serverFamily == 'subsonic' && _useApiKeyAuth)
+                          ? _apiKeyFocusNode.requestFocus()
+                          : _passwordFocusNode.requestFocus(),
                       decoration: InputDecoration(
-                        labelText: 'Username',
+                        labelText: (_serverFamily == 'subsonic' && _useApiKeyAuth)
+                            ? 'Username (optional)'
+                            : 'Username',
                         prefixIcon: Icon(CupertinoIcons.person, color: isDark ? Colors.white70 : Colors.black54),
                         filled: true,
                         fillColor: isDark ? AppTheme.darkCard : Colors.white,
@@ -713,6 +729,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         labelStyle: TextStyle(color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText),
                       ),
                       validator: (value) {
+                        if (_serverFamily == 'subsonic' && _useApiKeyAuth) {
+                          return null;
+                        }
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter username';
                         }
@@ -720,70 +739,145 @@ class _LoginScreenState extends State<LoginScreen> {
                       },
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordController,
-                      focusNode: _passwordFocusNode,
-                      obscureText: _obscurePassword,
-                      textInputAction: TextInputAction.done,
-                      style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 15),
-                      onFieldSubmitted: (_) { if (!isBusy) _login(); },
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: Icon(CupertinoIcons.lock, color: isDark ? Colors.white70 : Colors.black54),
-                        suffixIcon: IconButton(
-                          icon: Icon(_obscurePassword ? CupertinoIcons.eye : CupertinoIcons.eye_slash, color: isDark ? Colors.white70 : Colors.black54),
-                          onPressed: () {
+                    if (_serverFamily == 'subsonic' && _useApiKeyAuth)
+                      TextFormField(
+                        controller: _apiKeyController,
+                        focusNode: _apiKeyFocusNode,
+                        obscureText: _obscureApiKey,
+                        textInputAction: TextInputAction.done,
+                        style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 15),
+                        onFieldSubmitted: (_) { if (!isBusy) _login(); },
+                        decoration: InputDecoration(
+                          labelText: 'API Key',
+                          hintText: 'nds_...',
+                          prefixIcon: Icon(CupertinoIcons.lock_fill, color: isDark ? Colors.white70 : Colors.black54),
+                          suffixIcon: IconButton(
+                            icon: Icon(_obscureApiKey ? CupertinoIcons.eye : CupertinoIcons.eye_slash, color: isDark ? Colors.white70 : Colors.black54),
+                            onPressed: () {
+                              setState(() {
+                                _obscureApiKey = !_obscureApiKey;
+                              });
+                            },
+                          ),
+                          filled: true,
+                          fillColor: isDark ? AppTheme.darkCard : Colors.white,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.black12)),
+                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: accentColor, width: 1.5)),
+                          labelStyle: TextStyle(color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText),
+                          hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.black38),
+                        ),
+                        validator: (value) {
+                          if (_serverFamily == 'subsonic' && _useApiKeyAuth) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Please enter API key';
+                            }
+                          }
+                          return null;
+                        },
+                      )
+                    else
+                      TextFormField(
+                        controller: _passwordController,
+                        focusNode: _passwordFocusNode,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 15),
+                        onFieldSubmitted: (_) { if (!isBusy) _login(); },
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: Icon(CupertinoIcons.lock, color: isDark ? Colors.white70 : Colors.black54),
+                          suffixIcon: IconButton(
+                            icon: Icon(_obscurePassword ? CupertinoIcons.eye : CupertinoIcons.eye_slash, color: isDark ? Colors.white70 : Colors.black54),
+                            onPressed: () {
+                              setState(() {
+                                _obscurePassword = !_obscurePassword;
+                              });
+                            },
+                          ),
+                          filled: true,
+                          fillColor: isDark ? AppTheme.darkCard : Colors.white,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.black12)),
+                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: accentColor, width: 1.5)),
+                          labelStyle: TextStyle(color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText),
+                        ),
+                        validator: (value) {
+                          if (_serverFamily == 'subsonic' && _useApiKeyAuth) {
+                            return null;
+                          }
+                          if (value == null || value.isEmpty) {
+                            return 'Please enter password';
+                          }
+                          return null;
+                        },
+                      ),
+                  ],
+                  if (_serverFamily == 'subsonic') ...[
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        CupertinoSwitch(
+                          value: _useApiKeyAuth,
+                          activeTrackColor: accentColor,
+                          onChanged: (value) {
                             setState(() {
-                              _obscurePassword = !_obscurePassword;
+                              _useApiKeyAuth = value;
+                              if (value) _useLegacyAuth = false;
                             });
                           },
                         ),
-                        filled: true,
-                        fillColor: isDark ? AppTheme.darkCard : Colors.white,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.black12)),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: accentColor, width: 1.5)),
-                        labelStyle: TextStyle(color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter password';
-                        }
-                        return null;
-                      },
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Use API Key',
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                              Text(
+                                'Navidrome 0.65+ (OpenSubsonic apiKeyAuthentication)',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                  const SizedBox(height: 16),
-
-                  Row(
-                    children: [
-                      CupertinoSwitch(
-                        value: _useLegacyAuth,
-                        activeTrackColor: accentColor,
-                        onChanged: (value) {
-                          setState(() {
-                            _useLegacyAuth = value;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Legacy Authentication',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                            Text(
-                              'Use for older Subsonic servers',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
+                  if (_serverFamily != 'subsonic' || !_useApiKeyAuth) ...[
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        CupertinoSwitch(
+                          value: _useLegacyAuth,
+                          activeTrackColor: accentColor,
+                          onChanged: (value) {
+                            setState(() {
+                              _useLegacyAuth = value;
+                            });
+                          },
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Legacy Authentication',
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                              Text(
+                                'Use for older Subsonic servers',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
 
                   Row(

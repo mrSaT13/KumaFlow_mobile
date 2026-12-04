@@ -703,7 +703,7 @@ class _SongOptionsSheetState extends State<_SongOptionsSheet> {
   }
 
   Future<void> _toggleFavorite(BuildContext context) async {
-    final subsonicService = Provider.of<SubsonicService>(
+    final libraryProvider = Provider.of<LibraryProvider>(
       context,
       listen: false,
     );
@@ -712,7 +712,7 @@ class _SongOptionsSheetState extends State<_SongOptionsSheet> {
 
     try {
       if (_isStarred) {
-        await subsonicService.unstar(id: widget.song.id);
+        await libraryProvider.unstar(songId: widget.song.id);
         setState(() {
           _isStarred = false;
         });
@@ -725,7 +725,7 @@ class _SongOptionsSheetState extends State<_SongOptionsSheet> {
           );
         }
       } else {
-        await subsonicService.star(id: widget.song.id);
+        await libraryProvider.star(songId: widget.song.id);
         setState(() {
           _isStarred = true;
         });

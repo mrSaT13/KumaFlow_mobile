@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../models/models.dart';
 import '../services/subsonic_service.dart';
+import '../providers/library_provider.dart';
 import '../services/theme_service.dart';
 import '../widgets/widgets.dart';
 import '../widgets/app_gradient_background.dart';
@@ -165,13 +166,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   Future<void> _removeFromFavorites(Song song, int index) async {
-    final subsonicService = Provider.of<SubsonicService>(
+    final libraryProvider = Provider.of<LibraryProvider>(
       context,
       listen: false,
     );
 
     try {
-      await subsonicService.unstar(id: song.id);
+      await libraryProvider.unstar(songId: song.id);
       if (mounted) {
         setState(() {
           _favoriteSongs.removeAt(index);

@@ -13,6 +13,18 @@ import '../services/ml/audio_features_cache.dart';
 class LibraryProvider extends ChangeNotifier {
   final SubsonicService _subsonicService;
   final AndroidAutoService _androidAutoService = AndroidAutoService();
+  dynamic _brain;
+
+  void attachBrain(dynamic bridge) {
+    _brain = bridge;
+  }
+
+  void _brainRate(String trackId, bool? like) {
+    try {
+      // ignore: avoid_dynamic_calls
+      _brain?.reportRate(trackId, like);
+    } catch (_) {}
+  }
 
   bool _localOnlyMode = false;
   bool _serverOfflineMode = false;
@@ -1836,6 +1848,9 @@ class LibraryProvider extends ChangeNotifier {
       albumId: albumId,
       artistId: artistId,
     );
+    if (songId != null && songId.isNotEmpty) {
+      _brainRate(songId, true);
+    }
     await loadStarred();
   }
 
@@ -1849,6 +1864,9 @@ class LibraryProvider extends ChangeNotifier {
       albumId: albumId,
       artistId: artistId,
     );
+    if (songId != null && songId.isNotEmpty) {
+      _brainRate(songId, null);
+    }
     await loadStarred();
   }
 

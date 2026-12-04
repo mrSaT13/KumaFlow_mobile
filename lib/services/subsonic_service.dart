@@ -330,12 +330,20 @@ class SubsonicService {
     if (_config == null) throw Exception('Server not configured');
 
     final params = <String, String>{
-      'u': _config!.username,
       'v': _apiVersion,
       'c': _clientName,
       'f': 'json',
     };
 
+    final apiKey = _config!.subsonicApiKey?.trim();
+    if (apiKey != null && apiKey.isNotEmpty) {
+      // OpenSubsonic apiKeyAuthentication: apiKey must be sent alone
+      // (no u/p/t/s/jwt).
+      params['apiKey'] = apiKey;
+      return params;
+    }
+
+    params['u'] = _config!.username;
     if (_config!.useLegacyAuth) {
       params['p'] = _config!.password;
     } else {
@@ -356,12 +364,19 @@ class SubsonicService {
     if (_config == null) return;
 
     final params = <String, String>{
-      'u': _config!.username,
       'v': _apiVersion,
       'c': _clientName,
       'f': 'json',
     };
 
+    final apiKey = _config!.subsonicApiKey?.trim();
+    if (apiKey != null && apiKey.isNotEmpty) {
+      params['apiKey'] = apiKey;
+      _stableAuthParams = params;
+      return;
+    }
+
+    params['u'] = _config!.username;
     if (_config!.useLegacyAuth) {
       params['p'] = _config!.password;
     } else {
@@ -476,42 +491,82 @@ class SubsonicService {
   // ── OpenSubsonic extensions detect — как в Airdrome/src/api/service.ts + aonsoku/utils/servers.ts
   bool? _songLyricsEnabledCached;
   bool get songLyricsEnabled => _songLyricsEnabledCached ?? true;
+  bool? _apiKeyAuthEnabledCached;
+  bool get apiKeyAuthenticationEnabled => _apiKeyAuthEnabledCached ?? false;
+  Set<String>? _openSubsonicExtensions;
 
-  Future<bool> detectSongLyricsExtension() async {
-    if (_jellyfin != null || _youtube != null) return true;
-    if (_songLyricsEnabledCached != null) return _songLyricsEnabledCached!;
+  Future<void> detectOpenSubsonicExtensions() async {
+    if (_jellyfin != null || _youtube != null) {
+      _songLyricsEnabledCached = true;
+      _apiKeyAuthEnabledCached = false;
+      _openSubsonicExtensions = {};
+      return;
+    }
+    if (_openSubsonicExtensions != null) return;
     try {
       final res = await _request('getOpenSubsonicExtensions')
           .timeout(const Duration(seconds: 4));
-      // Navidrome returns { openSubsonicExtensions: [{name:'songLyrics', versions:[1]}] }
+      final names = <String>{};
       final exts = res['openSubsonicExtensions'] as List?;
       if (exts != null) {
-        _songLyricsEnabledCached = exts.any((e) => (e is Map &&
-            (e['name'] == 'songLyrics' || e['name'] == 'structuredLyrics')));
-        debugPrint(
-            '[Subsonic] songLyrics extension: $_songLyricsEnabledCached');
-        return _songLyricsEnabledCached!;
+        for (final e in exts) {
+          if (e is Map && e['name'] is String) names.add(e['name'] as String);
+        }
+      } else {
+        final alt = res['extensions'] as List?;
+        if (alt != null) {
+          for (final e in alt) {
+            names.add(e.toString());
+          }
+        }
       }
-      // Fallback: some servers return { extensions: [...] }
-      final alt = res['extensions'] as List?;
-      if (alt != null) {
-        _songLyricsEnabledCached =
-            alt.any((e) => e.toString().contains('songLyrics'));
-        return _songLyricsEnabledCached!;
-      }
-      _songLyricsEnabledCached = false;
-      return false;
+      _openSubsonicExtensions = names;
+      _songLyricsEnabledCached =
+          names.contains('songLyrics') || names.contains('structuredLyrics');
+      _apiKeyAuthEnabledCached = names.contains('apiKeyAuthentication');
+      debugPrint(
+          '[Subsonic] OpenSubsonic extensions: songLyrics=$_songLyricsEnabledCached apiKeyAuth=$_apiKeyAuthEnabledCached');
     } catch (e) {
-      // Если endpoint не поддерживается (404) — считаем выключенным чтобы не ждать 5s каждый раз
       if (e.toString().contains('404') || e.toString().contains('Not Found')) {
+        _openSubsonicExtensions = {};
         _songLyricsEnabledCached = false;
-        debugPrint(
-            '[Subsonic] getOpenSubsonicExtensions 404 -> songLyrics disabled');
-        return false;
+        _apiKeyAuthEnabledCached = false;
+        debugPrint('[Subsonic] getOpenSubsonicExtensions 404 -> extensions disabled');
+        return;
       }
-      // Иначе считаем включенным (fail-open)
+      // Fail-open for lyrics (legacy behavior), but don't claim apiKey auth.
+      _openSubsonicExtensions = {};
       _songLyricsEnabledCached = true;
-      return true;
+      _apiKeyAuthEnabledCached = false;
+    }
+  }
+
+  Future<bool> detectSongLyricsExtension() async {
+    if (_songLyricsEnabledCached != null) return _songLyricsEnabledCached!;
+    await detectOpenSubsonicExtensions();
+    return _songLyricsEnabledCached ?? true;
+  }
+
+  Future<bool> detectApiKeyAuthenticationExtension() async {
+    if (_apiKeyAuthEnabledCached != null) return _apiKeyAuthEnabledCached!;
+    await detectOpenSubsonicExtensions();
+    return _apiKeyAuthEnabledCached ?? false;
+  }
+
+  /// OpenSubsonic tokenInfo (useful for validating an API key and resolving
+  /// the associated username).
+  Future<Map<String, dynamic>?> getTokenInfo() async {
+    if (_jellyfin != null || _youtube != null) return null;
+    try {
+      final res = await _request('tokenInfo')
+          .timeout(const Duration(seconds: 6));
+      final info = res['tokenInfo'];
+      if (info is Map<String, dynamic>) return info;
+      if (info is Map) return Map<String, dynamic>.from(info);
+      return Map<String, dynamic>.from(res);
+    } catch (e) {
+      debugPrint('[Subsonic] tokenInfo failed: $e');
+      return null;
     }
   }
 
@@ -1069,10 +1124,8 @@ class SubsonicService {
   }
 
   Future<void> setRating(String id, int rating) async {
-    if (rating < 0 || rating > 5) {
-      throw ArgumentError('Rating must be between 0 and 5');
-    }
-    await _request('setRating', {'id': id, 'rating': rating.toString()});
+    final clamped = rating.clamp(0, 5);
+    await _request('setRating', {'id': id, 'rating': clamped.toString()});
   }
 
   Future<SearchResult> getStarred() async {
