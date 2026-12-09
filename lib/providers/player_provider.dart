@@ -153,9 +153,48 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // that playSong() already tracked (same queueKey within 10s).
   String? _lastTrackPlayKey;
   int _lastTrackPlayMs = 0;
+  // Staged «Применить после текущего трека» (как на ПК v1.14.8): последний
+  // выбор побеждает; колбэк съедается один раз при естественном завершении.
+  Future<void> Function()? _pendingWaveApply;
+  /// Метка ручного next/prev. Не булевый флаг: событие currentIndexStream
+  /// может прийти позже, чем закончился seek — держим окно 1 с и гасим
+  /// метку прямо в обработчике смены индекса.
+  DateTime? _manualNavigationAt;
+  bool get _isManualNavigation =>
+      _manualNavigationAt != null &&
+      DateTime.now().difference(_manualNavigationAt!).inMilliseconds < 1000;
   // Collab / multi-server resolver (stream/cover/scrobble по серверу трека).
   late final MultiServerResolver _multiServerResolver;
   MultiServerResolver get multiServerResolver => _multiServerResolver;
+
+  /// Отложенное применение пилюль: только естественный конец трека,
+  /// не ручной next/prev. Повторный вызов заменяет предыдущий.
+  void stageWaveApply(Future<void> Function() apply) {
+    _pendingWaveApply = apply;
+    notifyListeners();
+  }
+
+  void cancelWaveApply() {
+    if (_pendingWaveApply == null) return;
+    _pendingWaveApply = null;
+    notifyListeners();
+  }
+
+  bool get hasPendingWaveApply => _pendingWaveApply != null;
+
+  /// Возвращает true, если колбэк был применён (вызывающему не нужно
+  /// дополнительно переключать трек — staged-применение само запускает волну).
+  Future<bool> _runPendingWaveApply() async {
+    final apply = _pendingWaveApply;
+    if (apply == null) return false;
+    _pendingWaveApply = null;
+    try {
+      await apply();
+    } catch (e) {
+      debugPrint('[Player] staged wave apply failed: $e');
+    }
+    return true;
+  }
 
   List<Song> _queue = [];
   int _currentIndex = -1;
@@ -1200,6 +1239,11 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
     }
+
+    // ПК v1.14.8: отложенные пилюли применяются ПОСЛЕ complete текущего
+    // трека и ДО перехода к следующему. staged-применение само запускает
+    // новую волну, поэтому обычный advance больше не нужен.
+    if (!earlyEnded && !isPodcast && (await _runPendingWaveApply())) return;
 
     if (_sleepTimerEndCurrentSong) {
       _doSleepTimerStop();
@@ -2279,8 +2323,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Сик на трек очереди: внутри окна — мгновенный seek по смещению,
   /// вне окна (или окна нет) — пересборка окна через playSong.
   Future<void> _seekQueueIndex(int queueIndex) async {
-    if (_concatenatingSource != null &&
-        _concatHasQueueIndex(queueIndex)) {
+    // Ручной next/prev/tap НЕ должен запускать отложенные пилюли.
+    _manualNavigationAt = DateTime.now();
+    if (_concatenatingSource != null && _concatHasQueueIndex(queueIndex)) {
       await _audioPlayer.seek(
           Duration.zero, index: _queueToConcatIndex(queueIndex));
       return;

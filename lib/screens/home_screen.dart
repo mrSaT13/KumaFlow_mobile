@@ -3570,6 +3570,9 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
   String _mood = '';
   String _lang = '';
   bool _isApplying = false;
+  // Как на ПК v1.14.8: «Применить после текущего трека» — пилюли не пишем
+  // ни в префы, ни на мозг, пока текущий трек не доиграет.
+  bool _applyAfterCurrent = false;
   // Настроения с сервера мозга (wave/continue count 5, только метки).
   // Показываются отдельной строкой, стиль — те же пилюли, чтобы не ломать вид.
   List<String> _serverMoods = const [];
@@ -3579,6 +3582,7 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
   static const _kPrefCharacter = 'mywave_character';
   static const _kPrefMood = 'mywave_mood';
   static const _kPrefLang = 'mywave_lang';
+  static const _kPrefApplyAfterCurrent = 'mywave_apply_after_current';
 
   @override
   void initState() {
@@ -3592,6 +3596,7 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
             normalizeBrainCharacteristic(p.getString(_kPrefCharacter) ?? '');
         _mood = p.getString(_kPrefMood) ?? '';
         _lang = normalizeBrainLanguage(p.getString(_kPrefLang) ?? '');
+        _applyAfterCurrent = p.getBool(_kPrefApplyAfterCurrent) ?? false;
       });
       _adoptSharedWaveSettings();
     });
@@ -3605,9 +3610,13 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
     try {
       final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
       if (!bridge.isActive || bridge.isOfflineNow) return;
+      // При открытии шита обновляем слепок: пилюли общие для устройств,
+      // кеш мог остаться от прошлой сессии (как в ПК).
       final shared = await bridge
-          .fetchSharedWaveSettings()
+          .fetchSharedWaveSettings(force: true)
           .timeout(const Duration(seconds: 12));
+      // Пустая карта = нет данных; карта с четырьмя '' — явный сброс
+      // на другом устройстве, применяем его и локально.
       if (shared.isEmpty || !mounted) return;
       final act = normalizeBrainActivity((shared['activity'] ?? '').toString());
       final cha = normalizeBrainCharacteristic(
@@ -3615,7 +3624,6 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
       final mood = (shared['mood'] ?? '').toString().trim();
       final lang =
           normalizeBrainLanguage((shared['language'] ?? '').toString());
-      if (act.isEmpty && cha.isEmpty && mood.isEmpty && lang.isEmpty) return;
       setState(() {
         _activity = act;
         _character = cha;
@@ -3696,7 +3704,42 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
       await p.setString(_kPrefCharacter, _character);
       await p.setString(_kPrefMood, _mood);
       await p.setString(_kPrefLang, _lang);
+      await p.setBool(_kPrefApplyAfterCurrent, _applyAfterCurrent);
     } catch (_) {}
+  }
+
+  Future<void> setApplyAfterCurrent(bool value) async {
+    setState(() => _applyAfterCurrent = value);
+    await _persistSelection();
+  }
+
+  /// Сброс должен дойти и до префов, и до мозга — иначе при открытии шита
+  /// старые пилюли вернутся из _adoptSharedWaveSettings.
+  Future<void> _resetPills() async {
+    final bridgeRef = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    KumaFlowBrainSettings? brainSettings;
+    try {
+      brainSettings =
+          Provider.of<KumaFlowBrainSettings>(context, listen: false);
+    } catch (_) {}
+    context.read<PlayerProvider>().cancelWaveApply();
+    setState(() {
+      _activity = '';
+      _character = '';
+      _mood = '';
+      _lang = '';
+    });
+    await _persistSelection();
+    try {
+      await bridgeRef
+          .pushSharedWaveSettings(_explicitPills(brainSettings?.languageStrict ?? false))
+          .timeout(const Duration(seconds: 4), onTimeout: () => false);
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Пилюли сброшены, отложенное применение отменено')),
+      );
+    }
   }
 
   /// Целевой вайб из настроения + занятия (шкалы как в Song Alchemy:
@@ -3781,9 +3824,14 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
   }
 
   /// Полный пайплайн: весь каталог -> фильтры -> вкус -> алхимия -> порядок.
-  List<Song> _buildWave() {
-    final lib = context.read<LibraryProvider>();
-    final rec = context.read<RecommendationService>();
+  List<Song> _buildWave() => _buildWaveWith(
+        context.read<LibraryProvider>(),
+        context.read<RecommendationService>(),
+      );
+
+  /// Версия без [BuildContext]: используется staged-применением после
+  /// закрытия шита, когда context уже нестабилен.
+  List<Song> _buildWaveWith(LibraryProvider lib, RecommendationService rec) {
     final ml = MLService();
     final vibe = VibeSimilarity();
 
@@ -4130,13 +4178,24 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
   /// Храним и шлём коды каталога (favorite/unfamiliar/popular);
   /// старые RU-пилюли нормализуются. activity/mood/language сервер
   /// нормализует сам, но шлём уже кодами.
-  String? get _characteristicServerValue {
+  /// Пустое значение — это явный «сброс пилюли», его шлём как ''.
+  String get _characteristicServerValue {
     final c = normalizeBrainCharacteristic(_character);
     return switch (c) {
       'favorite' || 'unfamiliar' || 'popular' => c,
-      _ => null,
+      _ => '',
     };
   }
+
+  /// Все четыре пилюли всегда в карте, пустые — как ''. Один источник
+  /// и для PUT /api/wave/settings, и для wave/continue.
+  Map<String, dynamic> _explicitPills(bool includeStrict) => {
+        'activity': normalizeBrainActivity(_activity),
+        'characteristic': _characteristicServerValue,
+        'mood': _mood.trim(),
+        'language': normalizeBrainLanguage(_lang),
+        if (includeStrict) 'language_strict': true,
+      };
 
   /// Человекочитаемые подписи выбранного для снэкбаров (коды -> label).
   /// Без моста — сырые значения (старые RU-пилюли уже читаемы).
@@ -4157,28 +4216,30 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
   /// на локальный _buildWave(). Пустой список сюда не возвращаем:
   /// тихий fallback на локальный пайплайн вместо пустого экрана.
   Future<List<Song>?> _buildKumaFlowBrainWave() async {
+    bool strict = false;
     try {
-      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      strict = Provider.of<KumaFlowBrainSettings>(context, listen: false)
+          .languageStrict;
+    } catch (_) {}
+    return _buildBrainWaveWith(
+      Provider.of<KumaFlowBrainBridge>(context, listen: false),
+      Provider.of<SubsonicService>(context, listen: false),
+      context.read<PlayerProvider>(),
+      _explicitPills(strict),
+    );
+  }
+
+  /// Версия без [BuildContext] — используется staged-применением, когда
+  /// шит уже закрыт и [context] больше нельзя читать.
+  Future<List<Song>?> _buildBrainWaveWith(
+    KumaFlowBrainBridge bridge,
+    SubsonicService subsonic,
+    PlayerProvider player,
+    Map<String, dynamic> settingsMap,
+  ) async {
+    try {
       if (!bridge.isActive) return null;
-      final player = context.read<PlayerProvider>();
-      final subsonic = Provider.of<SubsonicService>(context, listen: false);
       final queueIds = player.queue.map((s) => s.id).toList();
-      bool languageStrict = false;
-      try {
-        languageStrict =
-            Provider.of<KumaFlowBrainSettings>(context, listen: false)
-                .languageStrict;
-      } catch (_) {}
-      final settingsMap = <String, dynamic>{
-        if (normalizeBrainActivity(_activity).isNotEmpty)
-          'activity': normalizeBrainActivity(_activity),
-        if (_characteristicServerValue != null)
-          'characteristic': _characteristicServerValue,
-        if (_mood.trim().isNotEmpty) 'mood': _mood.trim(),
-        if (normalizeBrainLanguage(_lang).isNotEmpty)
-          'language': normalizeBrainLanguage(_lang),
-        if (languageStrict) 'language_strict': true,
-      };
       final tracks = await bridge
           .waveContinue(
             queue: queueIds,
@@ -4207,6 +4268,8 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
 
   Future<void> _applyWave() async {
     if (_isApplying) return;
+    // Как на ПК: повторное «Применить» отменяет предыдущее отложенное.
+    context.read<PlayerProvider>().cancelWaveApply();
     // Провайдеры — до первого await (use_build_context_synchronously).
     final bridgeRef = Provider.of<KumaFlowBrainBridge>(context, listen: false);
     KumaFlowBrainSettings? brainSettings;
@@ -4214,6 +4277,66 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
       brainSettings =
           Provider.of<KumaFlowBrainSettings>(context, listen: false);
     } catch (_) {}
+    // Всё, что понадобится staged-применению, берём до закрытия шита.
+    final playerRef = context.read<PlayerProvider>();
+    final subsonicRef = Provider.of<SubsonicService>(context, listen: false);
+    LibraryProvider? libRef;
+    RecommendationService? recRef;
+    try {
+      libRef = context.read<LibraryProvider>();
+      recRef = context.read<RecommendationService>();
+    } catch (_) {}
+    final hint = _hintLine;
+    final languageStrict = brainSettings?.languageStrict ?? false;
+    final shared = _explicitPills(languageStrict);
+    final messengerRef = ScaffoldMessenger.of(context);
+
+    // ПК v1.14.8: отложенное применение. Ни префы, ни мозг, ни генерация
+    // сейчас не трогаются — только ставим колбэк и закрываем шит.
+    if (_applyAfterCurrent && playerRef.currentSong != null) {
+      playerRef.stageWaveApply(() async {
+        try {
+          await _persistSelection();
+          await bridgeRef
+              .pushSharedWaveSettings(shared)
+              .timeout(const Duration(seconds: 4), onTimeout: () => false)
+              .catchError((_) => false);
+          var songs = await _buildBrainWaveWith(
+              bridgeRef, subsonicRef, playerRef, shared);
+          if (songs == null && bridgeRef.isActive) {
+            await Future.delayed(const Duration(milliseconds: 1500));
+            songs = await _buildBrainWaveWith(
+                bridgeRef, subsonicRef, playerRef, shared);
+          }
+          if (songs == null && libRef != null && recRef != null) {
+            songs = _buildWaveWith(libRef, recRef);
+          }
+          if (songs == null || songs.isEmpty) {
+            messengerRef.showSnackBar(const SnackBar(
+                content: Text('Пилюли сохранены, но волну собрать не удалось')));
+            return;
+          }
+          playerRef.playSong(
+            songs.first,
+            playlist: songs,
+            playlistName: 'Моя волна',
+            waveHint: hint.isEmpty ? 'Моя волна' : hint,
+            isWave: true,
+          );
+          messengerRef.showSnackBar(const SnackBar(
+              content: Text('Пилюли применены — новая волна')));
+        } catch (e) {
+          messengerRef.showSnackBar(
+              SnackBar(content: Text('Не удалось применить пилюли: $e')));
+        }
+      });
+      messengerRef.showSnackBar(
+        const SnackBar(content: Text('Применю после текущего трека.')),
+      );
+      Navigator.pop(context);
+      return;
+    }
+
     setState(() => _isApplying = true);
     try {
       // Даём спиннеру отрисоваться; тяжёлый скоринг — в следующем кадре.
@@ -4223,17 +4346,6 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
       // (раньше было unawaited параллельно — первая генерация уходила со
       // старыми пилюлями, вторая уже видела новые и "добиралась").
       try {
-        final languageStrict = brainSettings?.languageStrict ?? false;
-        final shared = <String, dynamic>{
-          if (normalizeBrainActivity(_activity).isNotEmpty)
-            'activity': normalizeBrainActivity(_activity),
-          if (_characteristicServerValue != null)
-            'characteristic': _characteristicServerValue,
-          if (_mood.trim().isNotEmpty) 'mood': _mood.trim(),
-          if (normalizeBrainLanguage(_lang).isNotEmpty)
-            'language': normalizeBrainLanguage(_lang),
-          if (languageStrict) 'language_strict': true,
-        };
         await bridgeRef
             .pushSharedWaveSettings(shared)
             .timeout(const Duration(seconds: 4), onTimeout: () => false);
@@ -4412,30 +4524,42 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
                 _lang,
                 (code) => setState(() => _lang = code == _lang ? '' : code),
               ),
-              if (brainOn) ...[
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              const SizedBox(height: 4),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.black12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('Строго по языку',
-                        style: TextStyle(fontSize: 12)),
-                    const SizedBox(width: 8),
-                    Switch(
-                      value: brainSettings.languageStrict,
-                      onChanged: (v) => brainSettings.setLanguageStrict(v),
+                    if (brainOn)
+                      SwitchListTile(
+                        dense: true,
+                        title: const Text('Строго по языку',
+                            style: TextStyle(fontSize: 13)),
+                        subtitle: const Text('искать только выбранный язык',
+                            style: TextStyle(fontSize: 11)),
+                        value: brainSettings.languageStrict,
+                        onChanged: (v) => brainSettings.setLanguageStrict(v),
+                      ),
+                    SwitchListTile(
+                      dense: true,
+                      title: const Text('Применить после текущего трека',
+                          style: TextStyle(fontSize: 13)),
+                      subtitle: const Text(
+                          'пилюли вступят в силу, когда трек доиграет',
+                          style: TextStyle(fontSize: 11)),
+                      value: _applyAfterCurrent,
+                      onChanged: setApplyAfterCurrent,
                     ),
                   ],
                 ),
-              ],
+              ),
               const SizedBox(height: 12),
               Row(children: [
                 TextButton(
-                    onPressed: () => setState(() {
-                          _activity = '';
-                          _character = '';
-                          _mood = '';
-                          _lang = '';
-                        }),
+                    onPressed: _resetPills,
                     child: const Text('Сбросить')),
                 const Spacer(),
                 FilledButton(

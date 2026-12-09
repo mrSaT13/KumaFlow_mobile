@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
 import '../services/kumaflow_brain/kumaflow_brain_client.dart';
-import '../services/brain_new_arrivals_service.dart';
 import '../services/kumaflow_brain/kumaflow_brain_mapper.dart';
+import '../services/brain_new_arrivals_service.dart';
 import '../services/kumaflow_brain/kumaflow_brain_playback.dart';
 import '../services/kumaflow_brain/kumaflow_brain_settings.dart';
 import '../services/kumaflow_brain/kumaflow_brain_wave_resolver.dart';
@@ -77,8 +77,6 @@ class _WaveCardState extends State<_WaveCard> {
     final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
     final subsonic = Provider.of<SubsonicService>(context, listen: false);
     final player = Provider.of<PlayerProvider>(context, listen: false);
-    final client = bridge.client;
-    if (client == null) return;
     setState(() {
       _busy = true;
       _progress = 0;
@@ -98,18 +96,23 @@ class _WaveCardState extends State<_WaveCard> {
       // Глобальный почти всегда пуст (пилюли живут в шите home), но если
       // задан — побеждает.
       final shared = await bridge.fetchSharedWaveSettings();
-      final waveSettings = <String, dynamic>{
-        ...shared,
-        ...settings.waveSettingsMap,
-      };
-      final res = await client.waveContinue(
-        userId: settings.userId,
+      // waveSettingsMap теперь всегда содержит все четыре ключа, включая ''.
+      // Здесь '' из локального снапшота НЕ должен затирать пилюли, пришедшие
+      // с другого устройства: пустые локальные значения пропускаем.
+      final waveSettings = <String, dynamic>{...shared};
+      settings.waveSettingsMap.forEach((key, value) {
+        if (value is String ? value.trim().isNotEmpty : value != null) {
+          waveSettings[key] = value;
+        }
+      });
+      // Через бридж: там же офлайн-гейт, шлюз 429 и одна полоса волны.
+      // bridge.waveContinue уже возвращает распарсенные треки.
+      final tracks = await bridge.waveContinue(
         queue: queueIds,
         currentTrackId: currentId,
         count: settings.waveCount,
-        settings: waveSettings,
+        settingsMap: waveSettings,
       );
-      final tracks = KumaFlowBrainMapper.parseWaveTracks(res);
       if (!mounted) return;
       setState(() => _raw = tracks);
       final resolved = await KumaFlowBrainWaveResolver(subsonic).resolve(

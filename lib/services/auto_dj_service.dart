@@ -171,8 +171,9 @@ class AutoDjService extends ChangeNotifier {
     try {
       final shared = _brain?.sharedWaveSettings ?? const {};
       for (final k in const ['activity', 'characteristic', 'mood', 'language']) {
-        final v = (shared[k] ?? '').toString().trim();
-        if (v.isNotEmpty) merged[k] = v;
+        // Явное '' с мозга = сброс пилюли на этом устройстве; отсутствие
+        // ключа = нет данных, локальное значение не трогаем.
+        if (shared.containsKey(k)) merged[k] = (shared[k] ?? '').toString().trim();
       }
       if (shared['language_strict'] == true) {
         merged['language_strict'] = true;
@@ -180,17 +181,21 @@ class AutoDjService extends ChangeNotifier {
     } catch (_) {}
     try {
       final p = _prefs;
-      final activity =
-          normalizeBrainActivity(p?.getString('mywave_activity') ?? '');
-      final character =
-          normalizeBrainCharacteristic(p?.getString('mywave_character') ?? '');
-      final mood = (p?.getString('mywave_mood') ?? '').trim();
-      final lang =
-          normalizeBrainLanguage(p?.getString('mywave_lang') ?? '');
-      if (activity.isNotEmpty) merged['activity'] = activity;
-      if (character.isNotEmpty) merged['characteristic'] = character;
-      if (mood.isNotEmpty) merged['mood'] = mood;
-      if (lang.isNotEmpty) merged['language'] = lang;
+      // home всегда пишет все четыре ключа (пустая строка = сброс);
+      // отсутствие ключа означает только «настройки ещё не сохранялись».
+      if (p != null && p.containsKey('mywave_activity')) {
+        merged['activity'] = normalizeBrainActivity(p.getString('mywave_activity') ?? '');
+      }
+      if (p != null && p.containsKey('mywave_character')) {
+        merged['characteristic'] =
+            normalizeBrainCharacteristic(p.getString('mywave_character') ?? '');
+      }
+      if (p != null && p.containsKey('mywave_mood')) {
+        merged['mood'] = (p.getString('mywave_mood') ?? '').trim();
+      }
+      if (p != null && p.containsKey('mywave_lang')) {
+        merged['language'] = normalizeBrainLanguage(p.getString('mywave_lang') ?? '');
+      }
     } catch (_) {}
     final cm = _currentMood?.trim() ?? '';
     if (cm.isNotEmpty) merged['mood'] = cm;

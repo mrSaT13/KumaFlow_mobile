@@ -219,28 +219,10 @@ extension PlayerWave on PlayerProvider {
         _mlStore.banArtist(banId, banName);
         _mlService.banArtist(banId, banName);
         artistBanned = true;
-        // Удаляем все треки забаненного артиста (кроме текущего).
-        final bannedLower = banName.toLowerCase();
-        final removedBeforeArtist = _countQueueMatchesBeforeCurrent(
-          test: (s) {
-            if ((s.queueKey ?? s.id) == currentKey) return false;
-            if (s.artistId != null && s.artistId == banId) return true;
-            if (s.artist != null && s.artist!.toLowerCase() == bannedLower) return true;
-            return false;
-          },
-        );
-        _queue.removeWhere((s) {
-          if ((s.queueKey ?? s.id) == currentKey) return false;
-          if (s.artistId != null && s.artistId == banId) return true;
-          if (s.artist != null && s.artist!.toLowerCase() == bannedLower) return true;
-          return false;
-        });
-        if (removedBeforeArtist > 0) {
-          _currentIndex = (_currentIndex - removedBeforeArtist).clamp(0, _queue.isEmpty ? 0 : _queue.length - 1);
-        }
-        if (_currentIndex >= _queue.length && _queue.isNotEmpty) {
-          _currentIndex = _queue.length - 1;
-        }
+        // Как на ПК (v1.14.7): режем только хвост после текущего трека.
+        // Текущий и уже проигранные позиции не трогаем — индексы остаются
+        // валидными. Повторный вызов из onBannedArtistsChanged безвреден.
+        purgeBannedFromQueue();
       }
     }
 
@@ -291,21 +273,85 @@ extension PlayerWave on PlayerProvider {
   }
 
   /// Called when banned artists change externally (e.g. from artist screen).
-  /// Cleans queue from newly banned artists.
+  /// Оставлен как совместимый вход для onBannedArtistsChanged; сама чистка
+  /// теперь делает [purgeBannedFromQueue] с семантикой ПК v1.14.7.
   void cleanQueueFromBannedArtists(Set<String> bannedIds, Set<String> bannedNames) {
-    final lowerNames = bannedNames.map((n) => n.toLowerCase()).toSet();
-    final beforeLen = _queue.length;
-    _queue.removeWhere((s) {
-      if (s.id == _currentSong?.id) return false;
-      if (s.artistId != null && bannedIds.contains(s.artistId)) return true;
-      if (s.artist != null && lowerNames.contains(s.artist!.toLowerCase())) return true;
-      return false;
-    });
-    if (_queue.length != beforeLen) {
-      if (_currentIndex >= _queue.length) _currentIndex = (_queue.length - 1).clamp(0, _queue.length);
-      _saveQueueState();
-      notifyListeners();
+    purgeBannedFromQueue(bannedIds: bannedIds, bannedNames: bannedNames);
+  }
+
+  String _normalizeBanKey(String value) {
+    final v = value.trim();
+    if (v.isEmpty) return '';
+    final lower = v.toLowerCase();
+    // Мозг шлёт и 'name:<имя>', и голое имя; матчим оба вида.
+    return lower.startsWith('name:') ? lower.substring(5).trim() : lower;
+  }
+
+  /// Мгновенно вырезает stand-by треки забаненных артистов из живой очереди.
+  ///
+  /// Как на ПК: текущий трек и всё ДО него остаются на месте, поэтому
+  /// [_currentIndex] и [_currentSong] не меняются. Бан может быть id, именем
+  /// или 'name:<имя>' —钥匙 берутся из всех локальных сторов и из аргументов.
+  void purgeBannedFromQueue({Set<String>? bannedIds, Set<String>? bannedNames}) {
+    if (_currentIndex < 0 || _queue.isEmpty) return;
+
+    final keys = <String>{};
+    void addKey(String? value) {
+      final k = _normalizeBanKey(value ?? '');
+      if (k.isNotEmpty) keys.add(k);
     }
+
+    for (final v in bannedIds ?? const <String>{}) {
+      addKey(v);
+    }
+    for (final v in bannedNames ?? const <String>{}) {
+      addKey(v);
+    }
+    for (final v in _mlService.profile.bannedArtists) {
+      addKey(v);
+    }
+    for (final v in _mlService.profile.bannedArtistNames.values) {
+      addKey(v);
+    }
+    for (final v in _mlStore.profile.bannedArtists) {
+      addKey(v);
+    }
+    if (keys.isEmpty) return;
+
+    final tailStart = _currentIndex + 1;
+    if (tailStart >= _queue.length) return;
+
+    bool isBanned(Song s) {
+      addKeyIf(String? v) => v != null && v.trim().isNotEmpty && keys.contains(_normalizeBanKey(v));
+      return addKeyIf(s.artistId) || addKeyIf(s.artist);
+    }
+
+    final removed = <int>[];
+    for (var i = tailStart; i < _queue.length; i++) {
+      if (isBanned(_queue[i])) removed.add(i);
+    }
+    if (removed.isEmpty) return;
+
+    // Сначала убираем аудио-источники (по убыванию индексов), как в
+    // removeFromQueue: иначе gapless-окно оставит забаненные треки в звуке.
+    final removedSet = removed.toSet();
+    for (final qi in removed.reversed) {
+      if (_concatenatingSource != null && _concatHasQueueIndex(qi)) {
+        try {
+          _concatenatingSource!.removeAt(_queueToConcatIndex(qi));
+        } catch (e) {
+          debugPrint('Error removing banned track from concat source: $e');
+        }
+      }
+    }
+    final newQueue = <Song>[];
+    for (var i = 0; i < _queue.length; i++) {
+      if (!removedSet.contains(i)) newQueue.add(_queue[i]);
+    }
+    _queue = newQueue;
+    _saveQueueState();
+    notifyListeners();
+    _brainPublishNow();
   }
 
   Future<void> setRating(String songId, int rating) async {

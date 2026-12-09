@@ -437,6 +437,11 @@ extension PlayerSources on PlayerProvider {
         _maybeCommitHistory(_currentSong!, _duration.inSeconds, _duration.inSeconds, force: true);
         // Аналитика «что я слушал уже» (включая подкасты — см. recordListen).
         unawaited(_recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
+        // Gapless: естественная смена трека = complete предыдущего. Отложенное
+        // применение пилюль запускает новую волну само — дальше не идём.
+        final manual = _isManualNavigation;
+        _manualNavigationAt = null; // метка одноразовая
+        if (!manual && (await _runPendingWaveApply())) return;
       }
     }
 

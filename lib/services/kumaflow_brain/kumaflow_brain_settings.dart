@@ -77,15 +77,17 @@ class KumaFlowBrainSettings extends ChangeNotifier {
     }
   }
 
-  /// Настройки волны для /api/wave/continue (пустые = не слать).
+  /// Настройки волны для /api/wave/continue.
+  /// Как на ПК v1.14.5: пустая пилюля шлётся ЯВНО как '', а не удаляется
+  /// из запроса. Иначе JSON без ключа = «нет изменения», и мозг подставит
+  /// старое сохранённое значение (например, «Незнакомое» после сброса).
   /// activity/characteristic/language — кодами каталога (старые RU-пилюли
   /// нормализуются в коды, неизвестное уходит как есть — сервер без бонусов).
   Map<String, dynamic> get waveSettingsMap => {
-        if (_waveActivity.trim().isNotEmpty) 'activity': _waveActivity.trim(),
-        if (_waveCharacteristic.trim().isNotEmpty)
-          'characteristic': _waveCharacteristic.trim(),
-        if (_waveMood.trim().isNotEmpty) 'mood': _waveMood.trim(),
-        if (_waveLanguage.trim().isNotEmpty) 'language': _waveLanguage.trim(),
+        'activity': _waveActivity.trim(),
+        'characteristic': _waveCharacteristic.trim(),
+        'mood': _waveMood.trim(),
+        'language': _waveLanguage.trim(),
         if (_languageStrict) 'language_strict': true,
       };
 

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'brain_http_gate.dart';
 
 class KumaFlowBrainException implements Exception {
   final String message;
@@ -8,7 +9,8 @@ class KumaFlowBrainException implements Exception {
   String toString() => 'KumaFlowBrainException($statusCode): $message';
 }
 
-/// Тонкий HTTP-клиент к mlbrainKF. Без состояния, без синглтонов.
+/// Тонкий HTTP-клиент к mlbrainKF. Сам без состояния и без синглтонов:
+/// общий процессный шлюз после 429 живёт в BrainHttpGate (синглтон только он).
 /// Все пути — от baseUrl, полный список в http://<сервер>:3030/api/docs.
 /// Если на сервере задан BRAIN_API_TOKEN — слать его через authToken.
 /// Пароль Navidrome НЕ храним: мобила уже залогинена в Navidrome,
@@ -36,41 +38,57 @@ class KumaFlowBrainClient {
 
   Future<Map<String, dynamic>> _get(String path,
       [Map<String, dynamic>? query, Duration? receiveTimeout]) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
       final r = await _dio.get('$_b$path',
           queryParameters: query,
           options: receiveTimeout == null
               ? null
               : Options(receiveTimeout: receiveTimeout));
-      return _asMap(r.data);
+      final map = _asMap(r.data);
+      BrainHttpGate.instance.noteSuccess();
+      return map;
     } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }
 
   Future<Map<String, dynamic>> _post(String path, [Object? body]) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
       final r = await _dio.post('$_b$path', data: body ?? {});
-      return _asMap(r.data);
+      final map = _asMap(r.data);
+      BrainHttpGate.instance.noteSuccess();
+      return map;
     } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }
 
   Future<Map<String, dynamic>> _delete(String path) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
       final r = await _dio.delete('$_b$path');
-      return _asMap(r.data);
+      final map = _asMap(r.data);
+      BrainHttpGate.instance.noteSuccess();
+      return map;
     } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }
 
   Future<Map<String, dynamic>> _put(String path, [Object? body]) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
       final r = await _dio.put('$_b$path', data: body ?? {});
-      return _asMap(r.data);
+      final map = _asMap(r.data);
+      BrainHttpGate.instance.noteSuccess();
+      return map;
     } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }
@@ -91,9 +109,14 @@ class KumaFlowBrainClient {
   /// Быстрая проверка доступности (docs всегда есть).
   Future<bool> ping() async {
     try {
+      if (!BrainHttpGate.instance.tryEnter()) return false;
       final r = await _dio.get('$_b/api/docs',
           options: Options(receiveTimeout: const Duration(seconds: 5)));
+      BrainHttpGate.instance.noteSuccess();
       return (r.statusCode ?? 500) < 500;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
+      return false;
     } catch (_) {
       return false;
     }
@@ -180,6 +203,7 @@ class KumaFlowBrainClient {
     required String artistName,
     String? artistExternalId,
   }) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
       final r = await _dio.delete('$_b/api/library-sync/subscriptions', data: {
         if (userId != null && userId.isNotEmpty) 'user_id': userId,
@@ -188,8 +212,11 @@ class KumaFlowBrainClient {
         if (artistExternalId != null && artistExternalId.isNotEmpty)
           'artist_external_id': artistExternalId,
       });
-      return _asMap(r.data);
+      final map = _asMap(r.data);
+      BrainHttpGate.instance.noteSuccess();
+      return map;
     } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }
@@ -461,13 +488,17 @@ class KumaFlowBrainClient {
     List<int> bytes, {
     String filename = 'query.m4a',
   }) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
       final form = FormData.fromMap({
         'audio': MultipartFile.fromBytes(bytes, filename: filename),
       });
       final r = await _dio.post('$_b/api/sonar/recognize', data: form);
-      return _asMap(r.data);
+      final map = _asMap(r.data);
+      BrainHttpGate.instance.noteSuccess();
+      return map;
     } on DioException catch (e) {
+      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }

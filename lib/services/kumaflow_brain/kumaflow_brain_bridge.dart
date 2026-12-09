@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'brain_http_gate.dart';
+import 'brain_wave_lane.dart';
 import 'kumaflow_brain_client.dart';
 import 'kumaflow_brain_mapper.dart';
 import 'kumaflow_brain_options.dart';
@@ -793,6 +795,9 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       final provider =
           res['provider'] is Map ? Map<String, dynamic>.from(res['provider']) : null;
       return provider;
+    } on KumaFlowBrainSkipped catch (_) {
+      // Шлюз 429 — тихий пропуск, как офлайн.
+      return null;
     } catch (e) {
       debugPrint('[Brain] subscribe failed: $e');
       return null;
@@ -817,6 +822,8 @@ class KumaFlowBrainBridge extends ChangeNotifier {
               artistName: name,
               artistExternalId: ext.isNotEmpty ? ext : null)
           .timeout(const Duration(seconds: 8));
+    } on KumaFlowBrainSkipped catch (_) {
+      // Шлюз 429 — тихий пропуск, как офлайн.
     } catch (e) {
       debugPrint('[Brain] unsubscribe failed: $e');
     }
@@ -844,8 +851,13 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     while (_recentRing.length > _recentRingCap) {
       _recentRing.removeAt(0);
     }
-    // Офлайн: только буферизуем (флаш при онлайне), сеть не трогаем.
-    if (isOfflineNow) return;
+    // Офлайн / занятая волна / пауза после 429: только буферизуем, сеть не
+    // трогаем. События из буфера НЕ удаляем — флаш догонит позже.
+    if (isOfflineNow ||
+        BrainWaveLane.instance.isWaveInFlight ||
+        BrainHttpGate.instance.isBlocked) {
+      return;
+    }
     unawaited(_flushEvents());
   }
 
@@ -866,6 +878,8 @@ class KumaFlowBrainBridge extends ChangeNotifier {
             .timeout(const Duration(seconds: 10));
         _noteSuccess();
         _handleAuto(res);
+      } on KumaFlowBrainSkipped catch (_) {
+        // Шлюз 429: тихий пропуск, не считаем failed sync (дельта в буфере).
       } catch (_) {
         _noteFail();
       }
@@ -882,6 +896,8 @@ class KumaFlowBrainBridge extends ChangeNotifier {
                 (at ?? DateTime.now()).toIso8601String())
             .timeout(const Duration(seconds: 10));
         _noteSuccess();
+      } on KumaFlowBrainSkipped catch (_) {
+        // Шлюз 429: тихий пропуск, не считаем failed sync.
       } catch (_) {
         _noteFail();
       }
@@ -889,7 +905,12 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   }
 
   Future<void> _flushEvents() async {
-    if (!isActive || _pendingEvents.isEmpty || !_canTry() || isOfflineNow) {
+    if (!isActive ||
+        _pendingEvents.isEmpty ||
+        !_canTry() ||
+        isOfflineNow ||
+        BrainWaveLane.instance.isWaveInFlight ||
+        BrainHttpGate.instance.isBlocked) {
       return;
     }
     final batch = _pendingEvents.length > 50
@@ -902,6 +923,8 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       _pendingEvents.removeRange(0, batch.length);
       _noteSuccess();
       _handleAuto(res);
+    } on KumaFlowBrainSkipped catch (_) {
+      // Шлюз закрылся между проверкой и запросом: батч остаётся в буфере.
     } catch (_) {
       _noteFail();
     }
@@ -986,27 +1009,42 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     // Офлайн: никакого ожидания 15–18с — сразу пусто, вызывающий идёт
     // в дешёвый локальный fallback (шаффл из скачанного).
     if (c == null || isOfflineNow) return const [];
-    try {
-      final res = await c
-          .waveContinue(
-            userId: settings.userId,
-            queue: queue,
-            currentTrackId: currentTrackId,
-            count: count,
-            settings: settingsMap,
-            excludeIds: excludeIds,
-            recentEvents: recentEvents ?? List.unmodifiable(_recentRing),
-            ratingsDelta: ratingsDelta ?? List.unmodifiable(_ratingsDelta),
-            device: device ?? ownDeviceId,
-          )
-          .timeout(const Duration(seconds: 15));
-      // Оценки сервер применил (apply_delta -> sync_from_mobile) — чистим дельту.
-      // Кольцо событий оставляем: оно нужно для session_drift всего запроса.
-      if ((ratingsDelta ?? _ratingsDelta).isNotEmpty) _ratingsDelta.clear();
-      return KumaFlowBrainMapper.parseWaveTracks(res);
-    } catch (_) {
-      return const []; // тихий fallback на локальную логику
+    if (BrainHttpGate.instance.isBlocked) return const [];
+
+    List<KumaFlowBrainTrack> tracks = const [];
+    Future<void> run() async {
+      try {
+        final res = await c
+            .waveContinue(
+              userId: settings.userId,
+              queue: queue,
+              currentTrackId: currentTrackId,
+              count: count,
+              settings: settingsMap,
+              excludeIds: excludeIds,
+              recentEvents: recentEvents ?? List.unmodifiable(_recentRing),
+              ratingsDelta: ratingsDelta ?? List.unmodifiable(_ratingsDelta),
+              device: device ?? ownDeviceId,
+            )
+            .timeout(const Duration(seconds: 15));
+        // Оценки сервер применил (apply_delta -> sync_from_mobile) — чистим дельту.
+        // Кольцо событий оставляем: оно нужно для session_drift всего запроса.
+        if ((ratingsDelta ?? _ratingsDelta).isNotEmpty) _ratingsDelta.clear();
+        tracks = KumaFlowBrainMapper.parseWaveTracks(res);
+      } on KumaFlowBrainSkipped catch (_) {
+        // Шлюз закрылся между проверкой и запросом: тихий пропуск.
+      } catch (_) {
+        // тихий fallback на локальную логику
+      } finally {
+        BrainWaveLane.instance.exit();
+      }
     }
+
+    // Одна волна в полёте: кто не попал в полосу — сразу получает пусто,
+    // а его замыкание заменяется последним и уходит следующим.
+    if (!BrainWaveLane.instance.enter(run)) return const [];
+    await run();
+    return tracks;
   }
 }
 
