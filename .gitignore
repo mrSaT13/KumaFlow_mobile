@@ -12,6 +12,8 @@ __СОХРАНИТЬ_ЛОКАЛЬНО/
 backup_*/
 backup_*
 _backup_*/
+# backup_service.dart — исходник, а не бэкап: services.dart его экспортирует.
+!lib/services/backup_service.dart
 __НА_УДАЛЕНИЕ/
 __СОХРАНИТЬ_ЛОКАЛЬНО/
 __MUSLY_*/
