@@ -67,7 +67,10 @@ Navidrome :4533 (музыка)
 **🌊 Моя волна и рекомендации**
 
 - Локальный ML: жанры, эпохи, занятия, настроение, «Боевое», время суток, vibe-фильтрация по BPM/energy/danceability.
-- С Brain: `POST /api/wave/continue`, общие настройки волны, handoff очереди между устройствами.
+- С Brain: `POST /api/wave/continue`, общие настройки волны, синхронизация очереди между устройствами.
+- **Продолжить на другом устройстве:** стабильный слот устройства, публикация очереди на play/pause/seek/reorder и heartbeat каждые 15 секунд (`POST /api/wave/publish`).
+- Карточка «Продолжить с …» в hero берёт самый свежий чужой слот (`GET /api/wave/resume`), открывает трек с `position_sec`; пауза остаётся паузой, устаревший слот (TTL 10 минут) не запускается автоматически.
+- Имена устройств приходят из веба мозга (`/api/me/devices`); работает между телефоном и ПК в обе стороны при одном `user_id` и подключённом мозге.
 - Пилюли «занятие / характер / настроение / язык» всегда отправляются на Brain, включая явный сброс; сохранение дожидается ответа перед генерацией.
 - Переключатель «Применить после текущего трека» — новые настройки вступают в силу после естественного окончания трека.
 - Один запрос волны в полёте: параллельные вызовы схлопываются, сервер не получает несколько пересчётов подряд.
@@ -182,7 +185,10 @@ flutter build linux --release    # Linux
 **My Wave and recommendations**
 
 - Local ML: genres, eras, activities, mood, time of day, BPM/energy/danceability vibe filtering.
-- With Brain: `POST /api/wave/continue`, shared wave settings and queue handoff between devices.
+- With Brain: `POST /api/wave/continue`, shared wave settings and queue sync between devices.
+- **Continue on another device:** a stable device slot, queue publishing on play/pause/seek/reorder plus a heartbeat every 15 seconds (`POST /api/wave/publish`).
+- The "Continue from …" hero card picks the freshest other slot (`GET /api/wave/resume`) and opens the track at `position_sec`; a paused track stays paused, and an expired slot (10-minute TTL) is never auto-played.
+- Device names come from the brain web UI (`/api/me/devices`); it works between phone and PC in both directions with the same `user_id` and a connected brain.
 - Mood/activity/character/language pills are always sent to Brain, including an explicit reset; saving waits for the response before generating the wave.
 - "Apply after current track" switch — new settings take effect after the current track ends.
 - Single wave request in flight; parallel calls collapse into the latest one.
