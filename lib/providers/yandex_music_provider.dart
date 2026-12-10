@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
+import '../services/token_vault.dart';
 import '../services/yandex_music_service.dart';
 
 /// Provider for Yandex Music integration.
@@ -45,21 +46,14 @@ class YandexMusicProvider extends ChangeNotifier {
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     _isEnabled = prefs.getBool(_kEnabledKey) ?? true;
-    // Совместимость с десктопом и UnifiedMusicAuth: проверяем все ключи
-    _oauthToken = prefs.getString(_kTokenKey) ??
-        prefs.getString('yandex_oauth_token') ??
-        prefs.getString('ym_access_token') ??
-        prefs.getString('yandex_music_token');
+    // Токены — только из TokenVault (secure storage), не из prefs.
+    _oauthToken = await TokenVault.read(_kTokenKey) ??
+        await TokenVault.read('yandex_oauth_token') ??
+        await TokenVault.read('ym_access_token') ??
+        await TokenVault.read('yandex_music_token');
 
     if (_oauthToken != null && _oauthToken!.isNotEmpty) {
       _service.setToken(_oauthToken!);
-    } else {
-      // Попробуем взять токен из UnifiedMusicAuth если есть
-      final alt = prefs.getString('yandex_oauth_token');
-      if (alt != null && alt.isNotEmpty) {
-        _oauthToken = alt;
-        _service.setToken(alt);
-      }
     }
 
     notifyListeners();
@@ -74,12 +68,11 @@ class YandexMusicProvider extends ChangeNotifier {
       _oauthToken = null;
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kTokenKey, _oauthToken ?? '');
+    await TokenVault.write(_kTokenKey, _oauthToken);
     // Синхронизация для совместимости с UnifiedMusicAuth и YandexMusicApi (десктоп)
-    await prefs.setString('yandex_oauth_token', _oauthToken ?? '');
-    await prefs.setString('ym_access_token', _oauthToken ?? '');
-    await prefs.setString('yandex_music_token', _oauthToken ?? '');
+    await TokenVault.write('yandex_oauth_token', _oauthToken);
+    await TokenVault.write('ym_access_token', _oauthToken);
+    await TokenVault.write('yandex_music_token', _oauthToken);
 
     clearCache();
     notifyListeners();

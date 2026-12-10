@@ -458,7 +458,11 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     // Defer heavy queue restore to after first frame to avoid cold-start ANR (WindowManager Waiting for drawn timeout)
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 800), () => _restoreQueueState());
+      final scheduledPlaybackEpoch = _playbackEpoch;
+      Future.delayed(const Duration(milliseconds: 800), () async {
+        if (_currentSong != null || _queue.isNotEmpty || _isPlaying) return;
+        await _restoreQueueState(scheduledPlaybackEpoch);
+      });
     });
 
     // Register app lifecycle observer to save state on iOS when app goes to background
@@ -870,6 +874,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Токен сборки очереди: отбрасываем устаревшие Future.wait результаты,
   // если очередь мутировала пока строились AudioSource (RangeError/OOB).
   int _sourceBuildToken = 0;
+  // Cancellation epoch for async playback requests. stop()/clearQueue() advance
+  // it so an older request cannot start playback after it has been stopped.
+  int _playbackEpoch = 0;
   // Окно gapless-очереди: concatenating[i] == _queue[_windowStart + i].
   // Было: источники строились на ВСЮ очередь — на тысячах треков это OOM
   // (сотни LockCachingAudioSource + сеть) и ANR при переключении.
@@ -1210,7 +1217,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(_recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
     }
     if (!earlyEnded && !isPodcast && _currentSong != null) {
-      _brainEvent(_currentSong!.id, 'complete', positionSec: _duration.inSeconds);
+      _brainEvent(_currentSong!.id, 'complete', positionSec: _duration.inSeconds,
+          artistName: _currentSong!.artist, genre: _currentSong!.genre);
     }
 
     // Auto re-score on a completed listen: update the shared feedback streams
@@ -1261,7 +1269,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_repeatMode == RepeatMode.one ||
         (_repeatMode == RepeatMode.all && _queue.length == 1)) {
       if (_currentSong != null) {
-        _brainEvent(_currentSong!.id, 'replay', positionSec: 0);
+        _brainEvent(_currentSong!.id, 'replay', positionSec: 0,
+            artistName: _currentSong!.artist, genre: _currentSong!.genre);
       }
       await seek(Duration.zero);
       await play();
@@ -1302,7 +1311,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _behaviorTracker.logAbandon(prev.id, played, genre: prev.genre);
       _mlStore.recordAbandon(prev.id);
       _mlService.recordAbandon(prev.id, song: prev);
-      _brainEvent(prev.id, 'abandon', positionSec: played);
+      _brainEvent(prev.id, 'abandon', positionSec: played,
+          artistName: prev.artist, genre: prev.genre);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (prev.artistId != null) {
         _multiArmedBandit.recordReward(
@@ -1334,6 +1344,11 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     String? waveHint,
     bool? isWave,
   }) async {
+    final playbackEpoch = _playbackEpoch;
+    bool canContinuePlayback() =>
+        _playbackEpoch == playbackEpoch &&
+        _currentSong?.queueKey == song.queueKey;
+
     // If the song is already playing AND no new playlist was provided, just
     // toggle play/pause (existing UX). If a new playlist IS provided we
     // always replace the queue — this is how "Build playlist" / "Play radio"
@@ -1360,7 +1375,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Abandon signal: previous track left at 5–80% without an explicit skip
     // (direct pick / queue jump). Skip-logged tracks are excluded via guard.
     _logAbandonIfNeeded();
-    _brainEvent(song.id, 'play', positionSec: initialPosition?.inSeconds ?? 0);
+    _brainEvent(song.id, 'play', positionSec: initialPosition?.inSeconds ?? 0,
+        artistName: song.artist, genre: song.genre);
 
     // Jukebox mode: send to server instead of playing locally.
     if (_jukeboxService.enabled) {
@@ -1374,6 +1390,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         targetPlaylist,
         startIndex: targetIndex,
       );
+      if (_playbackEpoch != playbackEpoch) {
+        try { await _jukeboxService.pause(_subsonicService); } catch (_) {}
+        return;
+      }
       _isPlaying = true;
       _isLoading = false;
       notifyListeners();
@@ -1541,6 +1561,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
               song.duration != null ? Duration(seconds: song.duration!) : null,
           autoPlay: true,
         );
+        if (!canContinuePlayback()) {
+          await _castService.stop();
+          return;
+        }
         _isRenderingRemotely = true;
         _isPlaying = true;
       } else if (_upnpService.isConnected) {
@@ -1594,6 +1618,12 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         } catch (e) {
           debugPrint('UPnP playback error: $e');
           upnpOk = false;
+        }
+
+        if (!canContinuePlayback()) {
+          _upnpWasPlaying = false;
+          try { await _upnpService.stop(); } catch (_) {}
+          return;
         }
 
         if (!upnpOk) {
@@ -1660,7 +1690,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           await _audioPlayer.setAudioSource(youtubeSource);
           await _applyReplayGain(song);
           await _ensureAudioFocus();
-          await _audioPlayer.play();
+          if (canContinuePlayback()) await _audioPlayer.play();
         } else if (_subsonicService.isYoutube) {
           // All songs are YouTube — can't build ConcatenatingAudioSource easily
           final String playUrl;
@@ -1690,7 +1720,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           await _audioPlayer.setUrl(playUrl);
           await _applyReplayGain(song);
           await _ensureAudioFocus();
-          await _audioPlayer.play();
+          if (canContinuePlayback()) await _audioPlayer.play();
         } else if (_gaplessEnabled) {
           // Build ConcatenatingAudioSource for gapless playback — supports initialPosition for book resume (Lissen)
           final desiredPos = initialPosition;
@@ -1712,12 +1742,14 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           }
           await _applyReplayGain(song);
           await _ensureAudioFocus();
-          await _audioPlayer.play();
-          // If initialPosition provided, ensure position is set (some just_audio versions ignore it for clipped sources)
-          if (desiredPos != null && desiredPos.inMilliseconds > 0) {
-            // Small delay to ensure source ready
-            await Future.delayed(const Duration(milliseconds: 100));
-            try { await _audioPlayer.seek(desiredPos); } catch (_) {}
+          if (canContinuePlayback()) {
+            await _audioPlayer.play();
+            // If initialPosition provided, ensure position is set (some just_audio versions ignore it for clipped sources)
+            if (desiredPos != null && desiredPos.inMilliseconds > 0) {
+              // Small delay to ensure source ready
+              await Future.delayed(const Duration(milliseconds: 100));
+              try { await _audioPlayer.seek(desiredPos); } catch (_) {}
+            }
           }
         } else {
           // Gapless disabled — single-song mode
@@ -1779,9 +1811,13 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           }
           await _applyReplayGain(song);
           await _ensureAudioFocus();
-          await _audioPlayer.play();
+          if (canContinuePlayback()) await _audioPlayer.play();
         }
       }
+
+      // A stop/clear (or a newer play request) happened while awaiting source
+      // preparation. Do not emit scrobbles/history for the cancelled request.
+      if (!canContinuePlayback()) return;
 
       if (song.isLocal != true) {
         if (_offlineService.isOfflineMode) {
@@ -1859,6 +1895,15 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Радио и тексты: методы — в part player/player_radio.dart.
 
   Future<void> play() async {
+    // stop() retains a loaded source in just_audio. A null provider-side
+    // track means that source is no longer playable, so never call
+    // _audioPlayer.play() on it by accident.
+    if (_currentSong == null && !_isPlayingRadio) {
+      _isPlaying = false;
+      notifyListeners();
+      return;
+    }
+
     if (_jukeboxService.enabled) {
       await _jukeboxService.play(_subsonicService);
       _isPlaying = true;
@@ -1947,11 +1992,14 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> stop() async {
+    _playbackEpoch++;
     _lastUserStopTime = DateTime.now();
     _stopNowPlayingTimer();
     if (_absBookId != null) await _flushAbsSync(force: true);
     _absSyncTimer?.cancel();
-    if (_castService.isConnected) {
+    if (_jukeboxService.enabled) {
+      await _jukeboxService.pause(_subsonicService);
+    } else if (_castService.isConnected) {
       await _castService.stop();
     } else if (_upnpService.isConnected) {
       _upnpWasPlaying = false; // prevent poll from misreading the STOPPED state
@@ -1962,6 +2010,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     _isPlaying = false;
     _position = Duration.zero;
+    _positionController.add(Duration.zero);
     notifyListeners();
     _updateAndroidAuto();
     _updateAllServices();
@@ -2015,7 +2064,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _mlService.recordSeekBack(song.id, song: song);
       _timeAwareHistory.logPlay(song.id, DateTime.now().hour);
       _moodDriftDetector.logPositiveInteraction(song.id);
-      _brainEvent(song.id, 'seek_back', positionSec: after.inSeconds);
+      _brainEvent(song.id, 'seek_back', positionSec: after.inSeconds,
+          artistName: song.artist, genre: song.genre);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (song.artistId != null) {
         _multiArmedBandit.recordReward(
@@ -2097,7 +2147,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         _behaviorTracker.logSkip(_currentSong!.id, _position.inSeconds);
         _mlStore.incrementSkipCount(_currentSong!.id, _position.inSeconds);
         _moodDriftDetector.logSkip(_currentSong!.id, _currentSong);
-        _brainEvent(_currentSong!.id, 'skip', positionSec: _position.inSeconds);
+        _brainEvent(_currentSong!.id, 'skip', positionSec: _position.inSeconds,
+            artistName: _currentSong!.artist, genre: _currentSong!.genre);
 
         // Record MAB reward for current artist/genre
         final mabContext = _multiArmedBandit.getCurrentContext();
@@ -2452,49 +2503,82 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void removeFromQueue(int index) {
-    if (index >= 0 && index < _queue.length) {
-      _queue.removeAt(index);
-      // Трансляция в координаты окна.
-      if (_concatenatingSource != null) {
-        if (index < _windowStart) {
-          _windowStart--;
-        } else {
-          final ci = _queueToConcatIndex(index);
-          if (ci >= 0 && ci < _concatenatingSource!.length) {
-            try {
-              _concatenatingSource!.removeAt(ci);
-            } catch (e) {
-              debugPrint('Error removing from concatenating source: $e');
-            }
+    if (index < 0 || index >= _queue.length) return;
+
+    final oldConcatenatingSource = _concatenatingSource;
+    _queue.removeAt(index);
+    // Трансляция в координаты окна.
+    if (_concatenatingSource != null) {
+      if (index < _windowStart) {
+        _windowStart--;
+      } else {
+        final ci = _queueToConcatIndex(index);
+        if (ci >= 0 && ci < _concatenatingSource!.length) {
+          try {
+            _concatenatingSource!.removeAt(ci);
+          } catch (e) {
+            debugPrint('Error removing from concatenating source: $e');
           }
         }
       }
-      if (index < _currentIndex) {
-        _currentIndex--;
-      } else if (index == _currentIndex && _queue.isNotEmpty) {
-        if (_currentIndex >= _queue.length) {
-          _currentIndex = _queue.length - 1;
-        }
-        if (_queue.isNotEmpty) {
-          playSong(
-            _queue[_currentIndex],
-            playlist: _queue,
-            startIndex: _currentIndex,
-          );
-        }
-      }
-      _saveQueueState();
-      notifyListeners();
-      _brainPublishNow();
     }
+
+    if (_queue.isEmpty) {
+      // Removing the only track must not leave stale metadata, a loaded
+      // source, or a phantom `isPlaying` state behind.
+      _sourceBuildToken++;
+      _playbackEpoch++;
+      _currentIndex = -1;
+      _currentSong = null;
+      _position = Duration.zero;
+      _duration = Duration.zero;
+      _isPlaying = false;
+      _isLoading = false;
+      _concatenatingSource = null;
+      _windowStart = 0;
+      _positionController.add(Duration.zero);
+      unawaited(_stopClearedPlayback(oldConcatenatingSource));
+    } else if (index < _currentIndex) {
+      _currentIndex--;
+    } else if (index == _currentIndex) {
+      if (_currentIndex >= _queue.length) {
+        _currentIndex = _queue.length - 1;
+      }
+      playSong(
+        _queue[_currentIndex],
+        playlist: _queue,
+        startIndex: _currentIndex,
+      );
+    }
+
+    _saveQueueState();
+    notifyListeners();
+    _brainPublishNow();
   }
 
   void clearQueue() {
+    // Invalidate source builds and async playback requests that are still in
+    // flight. They must not restart or repopulate a cleared queue.
+    _sourceBuildToken++;
+    _playbackEpoch++;
     _queue.clear();
     _currentIndex = -1;
     _currentSong = null;
+    _currentRadioStation = null;
+    _isPlayingRadio = false;
+    _isRenderingRemotely = false;
+    _currentQueueName = null;
+    _currentQueueHint = null;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _isPlaying = false;
+    _isLoading = false;
+
+    final oldConcatenatingSource = _concatenatingSource;
     _concatenatingSource = null;
     _windowStart = 0;
+    _positionController.add(Duration.zero);
+
     try {
       _discordRpcService.clearPresence();
     } catch (_) {}
@@ -2506,12 +2590,57 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     try {
       _lyricsService.loadLyrics(null);
     } catch (_) {}
-    _audioPlayer.stop();
-    _isPlaying = false;
-    _position = Duration.zero;
+
+    unawaited(_stopClearedPlayback(oldConcatenatingSource,
+        clearJukeboxQueue: true));
     notifyListeners();
+    _updateAllServices();
     _updateAndroidAuto();
     _brainPublishNow();
+  }
+
+  Future<void> _stopClearedPlayback(
+    ConcatenatingAudioSource? oldConcatenatingSource, {
+    bool clearJukeboxQueue = false,
+  }) async {
+    try {
+      await _audioPlayer.stop();
+    } catch (e) {
+      debugPrint('Error stopping audio after clearing queue: $e');
+    }
+
+    if (_jukeboxService.enabled) {
+      try {
+        await _jukeboxService.pause(_subsonicService);
+        if (clearJukeboxQueue) {
+          await _jukeboxService.clearQueue(_subsonicService);
+          _syncFromJukeboxStatus();
+        }
+      } catch (e) {
+        debugPrint('Error stopping Jukebox after clearing queue: $e');
+      }
+    } else if (_castService.isConnected) {
+      try {
+        await _castService.stop();
+      } catch (e) {
+        debugPrint('Error stopping Cast after clearing queue: $e');
+      }
+    } else if (_upnpService.isConnected) {
+      try {
+        _upnpWasPlaying = false;
+        await _upnpService.stop();
+      } catch (e) {
+        debugPrint('Error stopping UPnP after clearing queue: $e');
+      }
+    }
+
+    if (oldConcatenatingSource != null) {
+      try {
+        await oldConcatenatingSource.clear();
+      } catch (e) {
+        debugPrint('Error clearing audio source after clearing queue: $e');
+      }
+    }
   }
 
   void reorderQueue(int oldIndex, int newIndex) {

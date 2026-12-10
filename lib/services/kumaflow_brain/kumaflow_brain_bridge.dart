@@ -836,12 +836,21 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   /// M1: одновременно кладём в _pendingEvents (POST /events с backoff
   /// 10/30/120с) и в кольцо _recentRing (cap 20) для waveContinue —
   /// иначе сервер работает с отставшим вкусом на 12с–2мин.
-  void reportEvent(String trackId, String action, {int positionSec = 0}) {
+  void reportEvent(String trackId, String action, {
+    int positionSec = 0,
+    String? artistName,
+    String? genre,
+  }) {
     if (!isActive || trackId.isEmpty) return;
-    final ev = {
+    // Артист/жанр из локальной библиотеки: идут в /events и (через _recentRing)
+    // внутри waveContinue(recent_events). Сервер использует их для капа
+    // артиста между дозаправками; старые клиенты могут не слать поля.
+    final ev = <String, dynamic>{
       'track_id': trackId,
       'action': action,
       'position_sec': positionSec,
+      if (artistName != null && artistName.isNotEmpty) 'artist_name': artistName,
+      if (genre != null && genre.isNotEmpty) 'genre': genre,
     };
     _pendingEvents.add(Map<String, dynamic>.from(ev));
     if (_pendingEvents.length > 500) {

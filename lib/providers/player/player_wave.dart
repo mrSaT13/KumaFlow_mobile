@@ -126,7 +126,8 @@ extension PlayerWave on PlayerProvider {
       _mlService.rateSong(song.id, !isStarred, song: song);
       _brainRate(song.id, !isStarred);
       if (!isStarred) {
-        _brainEvent(song.id, 'like', positionSec: _position.inSeconds);
+        _brainEvent(song.id, 'like', positionSec: _position.inSeconds,
+            artistName: song.artist, genre: song.genre);
       }
 
       // Track in advanced ML engine
@@ -167,7 +168,8 @@ extension PlayerWave on PlayerProvider {
     // Legacy ML service so the older `isDisliked` lookup path stays in sync.
     _mlService.rateSong(song.id, false, song: song);
     _brainRate(song.id, false);
-    _brainEvent(song.id, 'dislike', positionSec: _position.inSeconds);
+    _brainEvent(song.id, 'dislike', positionSec: _position.inSeconds,
+        artistName: song.artist, genre: song.genre);
 
     // Record MAB reward so disliked artists/genres get down-weighted.
     final mabContext = _multiArmedBandit.getCurrentContext();

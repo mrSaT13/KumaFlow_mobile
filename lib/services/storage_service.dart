@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/server_config.dart';
 
@@ -17,24 +19,190 @@ class StorageService {
   static const String _preferSyncedLyricsKey = 'prefer_synced_lyrics';
   static const String _volumeKey = 'volume';
 
+  // Пароли серверов больше не лежат в SharedPreferences (обычный JSON,
+  // доступный из бэкапа/adb). Ключ — системный Keystore/Keychain.
+  // Если secure storage на платформе недоступен (например Linux без
+  // libsecret), _secureWrite вернёт false, и вызывающий код оставит
+  // пароль в старом JSON — приложение продолжит работать как раньше.
+  static const FlutterSecureStorage _secure = FlutterSecureStorage();
+  static const String _securePrefix = 'kf_server_';
+
+  String _secretKey(ServerConfig c) {
+    final norm = '${c.serverUrl.trim().toLowerCase()}|${c.username.trim()}';
+    final hash = sha256.convert(utf8.encode(norm)).toString();
+    return '$_securePrefix${hash.substring(0, 32)}';
+  }
+
+  // false после любой ошибки secure storage. Нужен, чтобы временный сбой
+  // чтения не приводил к удалению уже сохранённого секрета.
+  static bool _secureHealthy = true;
+
+  Future<bool> _secureWrite(String key, String? value) async {
+    try {
+      if (value == null || value.isEmpty) {
+        // Пустое значение = «секрета нет» только если хранилище реально
+        // работает. Иначе (keychain заблокирован/недоступен) не трогаем
+        // существующую запись — иначе потеряем пароль на ровном месте.
+        if (!_secureHealthy) return false;
+        await _secure.delete(key: key);
+      } else {
+        await _secure.write(key: key, value: value);
+      }
+      _secureHealthy = true;
+      return true;
+    } catch (_) {
+      _secureHealthy = false;
+      return false;
+    }
+  }
+
+  Future<String?> _secureRead(String key) async {
+    try {
+      final v = await _secure.read(key: key);
+      _secureHealthy = true;
+      return (v == null || v.isEmpty) ? null : v;
+    } catch (_) {
+      _secureHealthy = false;
+      return null;
+    }
+  }
+
+  Future<void> _secureDelete(String key) async {
+    try {
+      await _secure.delete(key: key);
+      _secureHealthy = true;
+    } catch (_) {
+      _secureHealthy = false;
+    }
+  }
+
+  /// JSON для SharedPreferences: секреты сначала уходят в secure storage.
+  /// Если он недоступен — секреты остаются в JSON (совместимость).
+  Future<Map<String, dynamic>> _sanitizedJson(ServerConfig config) async {
+    final key = _secretKey(config);
+    final pwOk = await _secureWrite('${key}_pw', config.password);
+    final certOk =
+        await _secureWrite('${key}_cert', config.clientCertificatePassword);
+    final tokenOk = await _secureWrite('${key}_api_token', config.apiToken);
+    final apiKeyOk =
+        await _secureWrite('${key}_subsonic_key', config.subsonicApiKey);
+    final map = config.toJson();
+    if (!pwOk && config.password.isNotEmpty) {
+      map['password'] = config.password;
+    }
+    if (!certOk &&
+        (config.clientCertificatePassword ?? '').isNotEmpty) {
+      map['clientCertificatePassword'] = config.clientCertificatePassword;
+    }
+    if (!tokenOk && (config.apiToken ?? '').isNotEmpty) {
+      map['apiToken'] = config.apiToken;
+    }
+    if (!apiKeyOk && (config.subsonicApiKey ?? '').isNotEmpty) {
+      map['subsonicApiKey'] = config.subsonicApiKey;
+    }
+    return map;
+  }
+
+  /// Из сырого JSON: подтянуть секреты из secure storage, а старую
+  /// plaintext-запись мигрировать (если secure storage доступен).
+  Future<ServerConfig> _hydrate(Map<String, dynamic> raw) async {
+    var cfg = ServerConfig.fromJson(raw);
+    final key = _secretKey(cfg);
+    final jsonPw = (raw['password'] as String?) ?? '';
+    final jsonCert = (raw['clientCertificatePassword'] as String?) ?? '';
+    final jsonToken = (raw['apiToken'] as String?) ?? '';
+    final jsonApiKey = (raw['subsonicApiKey'] as String?) ?? '';
+
+    var pw = await _secureRead('${key}_pw');
+    var cert = await _secureRead('${key}_cert');
+    var token = await _secureRead('${key}_api_token');
+    var apiKey = await _secureRead('${key}_subsonic_key');
+
+    if (pw == null && jsonPw.isNotEmpty) {
+      if (await _secureWrite('${key}_pw', jsonPw)) pw = jsonPw;
+    }
+    if (cert == null && jsonCert.isNotEmpty) {
+      if (await _secureWrite('${key}_cert', jsonCert)) cert = jsonCert;
+    }
+    if (token == null && jsonToken.isNotEmpty) {
+      if (await _secureWrite('${key}_api_token', jsonToken)) token = jsonToken;
+    }
+    if (apiKey == null && jsonApiKey.isNotEmpty) {
+      if (await _secureWrite('${key}_subsonic_key', jsonApiKey)) {
+        apiKey = jsonApiKey;
+      }
+    }
+
+    if (pw != null && pw.isNotEmpty) {
+      cfg = cfg.copyWith(password: pw);
+    }
+    if (cert != null && cert.isNotEmpty) {
+      cfg = cfg.copyWith(clientCertificatePassword: cert);
+    }
+    if (token != null && token.isNotEmpty) {
+      cfg = cfg.copyWith(apiToken: token);
+    }
+    if (apiKey != null && apiKey.isNotEmpty) {
+      cfg = cfg.copyWith(subsonicApiKey: apiKey);
+    }
+    return cfg;
+  }
+
+  Future<void> _persistProfiles(List<ServerConfig> profiles) async {
+    final prefs = await _prefs;
+    final encoded = <Map<String, dynamic>>[];
+    for (final p in profiles) {
+      encoded.add(await _sanitizedJson(p));
+    }
+    await prefs.setString(_serverProfilesKey, jsonEncode(encoded));
+  }
+
+  Future<void> _forgetSecrets(ServerConfig c) async {
+    final key = _secretKey(c);
+    await _secureDelete('${key}_pw');
+    await _secureDelete('${key}_cert');
+    await _secureDelete('${key}_api_token');
+    await _secureDelete('${key}_subsonic_key');
+  }
+
+  Future<void> _clearServerSecrets() async {
+    try {
+      final all = await _secure.readAll();
+      for (final k in all.keys) {
+        if (k.startsWith(_securePrefix)) {
+          await _secure.delete(key: k);
+        }
+      }
+    } catch (_) {
+      // secure storage недоступен — чистить нечего
+    }
+  }
+
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
   Future<void> saveServerConfig(ServerConfig config) async {
     final prefs = await _prefs;
-    await prefs.setString(_serverConfigKey, json.encode(config.toJson()));
+    final map = await _sanitizedJson(config);
+    await prefs.setString(_serverConfigKey, json.encode(map));
   }
 
   Future<ServerConfig?> getServerConfig() async {
     final prefs = await _prefs;
     final configJson = prefs.getString(_serverConfigKey);
-    if (configJson != null) {
-      return ServerConfig.fromJson(json.decode(configJson));
-    }
-    return null;
+    if (configJson == null) return null;
+    final raw = json.decode(configJson) as Map<String, dynamic>;
+    final cfg = await _hydrate(raw);
+    // Затираем старый plaintext-пароль в JSON (если миграция удалась).
+    // Если secure storage недоступен, _sanitizedJson вернёт его обратно.
+    final clean = await _sanitizedJson(cfg);
+    await prefs.setString(_serverConfigKey, json.encode(clean));
+    return cfg;
   }
 
   Future<void> clearServerConfig() async {
     final prefs = await _prefs;
+    final cfg = await getServerConfig();
+    if (cfg != null) await _forgetSecrets(cfg);
     await prefs.remove(_serverConfigKey);
   }
 
@@ -43,9 +211,13 @@ class StorageService {
     final json = prefs.getString(_serverProfilesKey);
     if (json == null) return [];
     final list = jsonDecode(json) as List<dynamic>;
-    return list
-        .map((e) => ServerConfig.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final profiles = <ServerConfig>[];
+    for (final e in list) {
+      profiles.add(await _hydrate(e as Map<String, dynamic>));
+    }
+    // Переписываем профили уже без plaintext-паролей.
+    await _persistProfiles(profiles);
+    return profiles;
   }
 
   Future<void> saveProfile(ServerConfig config) async {
@@ -58,11 +230,7 @@ class StorageService {
     } else {
       profiles.add(config);
     }
-    final prefs = await _prefs;
-    await prefs.setString(
-      _serverProfilesKey,
-      jsonEncode(profiles.map((p) => p.toJson()).toList()),
-    );
+    await _persistProfiles(profiles);
   }
 
   Future<void> deleteProfile(ServerConfig config) async {
@@ -70,11 +238,8 @@ class StorageService {
     profiles.removeWhere(
       (p) => p.serverUrl == config.serverUrl && p.username == config.username,
     );
-    final prefs = await _prefs;
-    await prefs.setString(
-      _serverProfilesKey,
-      jsonEncode(profiles.map((p) => p.toJson()).toList()),
-    );
+    await _persistProfiles(profiles);
+    await _forgetSecrets(config);
   }
 
   Future<void> saveLastPlayed(String songId) async {
@@ -214,6 +379,7 @@ class StorageService {
 
   Future<void> clearAll() async {
     final prefs = await _prefs;
+    await _clearServerSecrets();
     await prefs.clear();
   }
 

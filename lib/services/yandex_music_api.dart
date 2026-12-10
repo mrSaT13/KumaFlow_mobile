@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'token_vault.dart';
+
 /// Comprehensive Yandex Music API client.
 ///
 /// Features:
@@ -199,8 +201,7 @@ class YandexMusicApi {
 
   /// Refresh access token.
   Future<bool> refreshToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final refreshToken = prefs.getString(_kRefreshTokenKey);
+    final refreshToken = await TokenVault.read(_kRefreshTokenKey);
 
     if (refreshToken == null || refreshToken.isEmpty) {
       debugPrint('[YandexMusicApi] No refresh token available');
@@ -249,8 +250,9 @@ class YandexMusicApi {
     _uid = null;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kTokenKey);
-    await prefs.remove(_kRefreshTokenKey);
+    await TokenVault.delete(_kTokenKey);
+    await TokenVault.delete(_kRefreshTokenKey);
+    await TokenVault.delete('yandex_refresh_token');
     await prefs.remove(_kUidKey);
     await prefs.remove(_kExpiresKey);
     await prefs.remove(_kUsernameKey);
@@ -268,10 +270,10 @@ class YandexMusicApi {
 
   Future<void> _loadToken() async {
     final prefs = await SharedPreferences.getInstance();
-    // Try all known keys
-    _token = prefs.getString(_kTokenKey) 
-        ?? prefs.getString('yandex_music_oauth_token')
-        ?? prefs.getString('yandex_oauth_token');
+    // Try all known keys (secure vault + legacy aliases)
+    _token = await TokenVault.read(_kTokenKey) ??
+        await TokenVault.read('yandex_music_oauth_token') ??
+        await TokenVault.read('yandex_oauth_token');
     _uid = prefs.getInt(_kUidKey);
 
     debugPrint('[YandexMusicApi] Loaded token: ${_token != null ? "yes (${_token!.substring(0, 10)}...)" : "no"}');
@@ -294,14 +296,16 @@ class YandexMusicApi {
     int? expiresIn,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kTokenKey, token);
+    await TokenVault.write(_kTokenKey, token);
 
     if (uid != null) {
       await prefs.setInt(_kUidKey, uid);
     }
 
     if (refreshToken != null) {
-      await prefs.setString(_kRefreshTokenKey, refreshToken);
+      await TokenVault.write(_kRefreshTokenKey, refreshToken);
+      // UnifiedMusicAuth читает yandex_refresh_token.
+      await TokenVault.write('yandex_refresh_token', refreshToken);
     }
 
     if (expiresIn != null) {

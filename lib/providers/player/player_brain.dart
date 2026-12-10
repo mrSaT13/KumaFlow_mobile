@@ -29,10 +29,20 @@ extension PlayerBrainMirror on PlayerProvider {
     } catch (_) {}
   }
 
-  void _brainEvent(String trackId, String action, {int positionSec = 0}) {
+  void _brainEvent(String trackId, String action, {
+    int positionSec = 0,
+    String? artistName,
+    String? genre,
+  }) {
     try {
       // ignore: avoid_dynamic_calls
-      _brain?.reportEvent(trackId, action, positionSec: positionSec);
+      _brain?.reportEvent(
+        trackId,
+        action,
+        positionSec: positionSec,
+        artistName: artistName,
+        genre: genre,
+      );
     } catch (_) {}
   }
 

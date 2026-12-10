@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'token_vault.dart';
+
 /// Unified music service authentication.
 ///
 /// Supports two auth methods:
@@ -70,7 +72,7 @@ class UnifiedMusicAuth {
   /// Get current auth status for Yandex.
   Future<AuthStatus> getYandexStatus() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_kYandexTokenKey);
+    final token = await TokenVault.read(_kYandexTokenKey);
     final username = prefs.getString(_kYandexUsernameKey);
     final expiresStr = prefs.getString(_kYandexExpiresKey);
     final isPremium = prefs.getBool(_kYandexPremiumKey) ?? false;
@@ -96,7 +98,7 @@ class UnifiedMusicAuth {
   /// Get current auth status for MTS.
   Future<AuthStatus> getMtsStatus() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_kMtsTokenKey);
+    final token = await TokenVault.read(_kMtsTokenKey);
     final username = prefs.getString(_kMtsUsernameKey);
     final expiresStr = prefs.getString(_kMtsExpiresKey);
     final isPremium = prefs.getBool(_kMtsPremiumKey) ?? false;
@@ -180,14 +182,16 @@ class UnifiedMusicAuth {
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kYandexTokenKey, accessToken);
+      await TokenVault.write(_kYandexTokenKey, accessToken);
       // Совместимость с YandexMusicProvider и YandexMusicApi (десктоп-токен)
-      await prefs.setString('yandex_music_oauth_token', accessToken);
-      await prefs.setString('ym_access_token', accessToken);
-      await prefs.setString('yandex_music_token', accessToken);
+      await TokenVault.write('yandex_music_oauth_token', accessToken);
+      await TokenVault.write('ym_access_token', accessToken);
+      await TokenVault.write('yandex_music_token', accessToken);
 
       if (refreshToken != null) {
-        await prefs.setString(_kYandexRefreshTokenKey, refreshToken);
+        await TokenVault.write(_kYandexRefreshTokenKey, refreshToken);
+        // YandexMusicApi исторически использует ym_refresh_token.
+        await TokenVault.write('ym_refresh_token', refreshToken);
       }
 
       if (username != null) {
@@ -249,14 +253,15 @@ class UnifiedMusicAuth {
   /// Logout from Yandex. Чистит все ключи синхронизации.
   Future<void> logoutYandex() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kYandexTokenKey);
-    await prefs.remove(_kYandexRefreshTokenKey);
+    await TokenVault.delete(_kYandexTokenKey);
+    await TokenVault.delete(_kYandexRefreshTokenKey);
+    await TokenVault.delete('ym_refresh_token');
     await prefs.remove(_kYandexUsernameKey);
     await prefs.remove(_kYandexExpiresKey);
     await prefs.remove(_kYandexPremiumKey);
-    await prefs.remove('yandex_music_oauth_token');
-    await prefs.remove('ym_access_token');
-    await prefs.remove('yandex_music_token');
+    await TokenVault.delete('yandex_music_oauth_token');
+    await TokenVault.delete('ym_access_token');
+    await TokenVault.delete('yandex_music_token');
 
     final currentProvider = await getActiveProvider();
     if (currentProvider == MusicAuthProvider.yandex) {
@@ -333,10 +338,10 @@ class UnifiedMusicAuth {
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kMtsTokenKey, accessToken);
+      await TokenVault.write(_kMtsTokenKey, accessToken);
 
       if (refreshToken != null) {
-        await prefs.setString(_kMtsRefreshTokenKey, refreshToken);
+        await TokenVault.write(_kMtsRefreshTokenKey, refreshToken);
       }
 
       if (username != null) {
@@ -373,8 +378,8 @@ class UnifiedMusicAuth {
   /// Logout from MTS.
   Future<void> logoutMts() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kMtsTokenKey);
-    await prefs.remove(_kMtsRefreshTokenKey);
+    await TokenVault.delete(_kMtsTokenKey);
+    await TokenVault.delete(_kMtsRefreshTokenKey);
     await prefs.remove(_kMtsUsernameKey);
     await prefs.remove(_kMtsExpiresKey);
     await prefs.remove(_kMtsPremiumKey);
@@ -393,8 +398,7 @@ class UnifiedMusicAuth {
 
   /// Refresh Yandex token.
   Future<bool> refreshYandexToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final refreshToken = prefs.getString(_kYandexRefreshTokenKey);
+    final refreshToken = await TokenVault.read(_kYandexRefreshTokenKey);
 
     if (refreshToken == null || refreshToken.isEmpty) {
       debugPrint('[UnifiedAuth] No Yandex refresh token');
@@ -430,8 +434,7 @@ class UnifiedMusicAuth {
 
   /// Refresh MTS token.
   Future<bool> refreshMtsToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final refreshToken = prefs.getString(_kMtsRefreshTokenKey);
+    final refreshToken = await TokenVault.read(_kMtsRefreshTokenKey);
 
     if (refreshToken == null || refreshToken.isEmpty) {
       debugPrint('[UnifiedAuth] No MTS refresh token');

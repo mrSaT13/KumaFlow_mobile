@@ -686,6 +686,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       decoration: InputDecoration(
                         labelText: 'Server URL',
                         hintText: 'https://your-server.com',
+                        helperText: 'HTTP works for LAN/VPN but is not encrypted. Prefer HTTPS when possible.',
+                        helperMaxLines: 2,
                         prefixIcon: Icon(CupertinoIcons.globe, color: isDark ? Colors.white70 : Colors.black54),
                         filled: true,
                         fillColor: isDark ? AppTheme.darkCard : Colors.white,

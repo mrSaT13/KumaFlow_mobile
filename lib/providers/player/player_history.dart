@@ -24,7 +24,7 @@ extension PlayerHistory on PlayerProvider {
         _behaviorTracker.logPlay(song.id, genre: song.genre);
         _mlStore.incrementPlayCount(song.id, null);
         _timeAwareHistory.logPlay(song.id, DateTime.now().hour);
-        _brainEvent(song.id, 'play');
+        _brainEvent(song.id, 'play', artistName: song.artist, genre: song.genre);
         _brainHistory(song.id);
         _brainPublish(force: true);
 
@@ -53,7 +53,10 @@ extension PlayerHistory on PlayerProvider {
       completed: completed,
     ));
     unawaited(_recordAnalytics(song, playedSec * 1000, completed));
-    if (completed) _brainEvent(song.id, 'complete', positionSec: playedSec);
+    if (completed) {
+      _brainEvent(song.id, 'complete', positionSec: playedSec,
+          artistName: song.artist, genre: song.genre);
+    }
   }
 
   /// Аналитика «что я слушал уже» (экран статистики). Пишем и музыку,

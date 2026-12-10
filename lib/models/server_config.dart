@@ -159,11 +159,14 @@ class ServerConfig {
     );
   }
 
-  Map<String, dynamic> toJson() {
+  /// JSON для хранения. По умолчанию БЕЗ паролей: они живут в
+  /// secure storage (StorageService), а не в SharedPreferences.
+  /// includeSecrets оставлен для явного экспорта/диагностики.
+  Map<String, dynamic> toJson({bool includeSecrets = false}) {
     return {
       'serverUrl': serverUrl,
       'username': username,
-      'password': password,
+      if (includeSecrets) 'password': password,
       'useLegacyAuth': useLegacyAuth,
       'allowSelfSignedCertificates': allowSelfSignedCertificates,
       'selectedMusicFolderIds': selectedMusicFolderIds,
@@ -171,12 +174,13 @@ class ServerConfig {
       'serverVersion': serverVersion,
       'customCertificatePath': customCertificatePath,
       'clientCertificatePath': clientCertificatePath,
-      'clientCertificatePassword': clientCertificatePassword,
+      if (includeSecrets)
+        'clientCertificatePassword': clientCertificatePassword,
       'name': name,
       'serverFamily': serverFamily,
-      'apiToken': apiToken,
+      if (includeSecrets) 'apiToken': apiToken,
       'userId': userId,
-      'subsonicApiKey': subsonicApiKey,
+      if (includeSecrets) 'subsonicApiKey': subsonicApiKey,
       'backupUrls': backupUrls,
       'activeUrl': activeUrl,
       // Совместимость со старыми версиями: localUrl = первый запасной, если есть.

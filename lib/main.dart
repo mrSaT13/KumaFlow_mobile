@@ -37,6 +37,7 @@ import 'services/artist_image_service.dart';
 import 'services/image_cache_service.dart';
 import 'services/safe_image_cache_manager.dart';
 import 'services/yandex_music_public_api.dart';
+import 'services/token_vault.dart';
 import 'screens/splash_screen.dart';
 
 /// Этап замера сети для экрана долгого подключения: мс или «—» при провале.
@@ -218,9 +219,16 @@ void main() async {
   // война за БД → ANR + database locked 10с). Первый забрал порт —
   // остальные тихо уходят, тяжёлое не стартует дважды.
   if (!await _claimPrimaryInstance()) {
-    _bootLog('secondary engine — skip heavy init');
+    _bootLog('secondary engine - skip heavy init');
     return;
   }
+  // Токены Яндекс/MTS из старых версий — из SharedPreferences в Keystore.
+  try {
+    await TokenVault.migrate();
+  } catch (_) {
+    // secure storage недоступен — оставляем как было
+  }
+  _bootLog('token vault migrated');
   // Heartbeat первые 3 мин: пока event loop жив — тики идут каждые 5с.
   var beats = 0;
   Timer.periodic(const Duration(seconds: 5), (t) {

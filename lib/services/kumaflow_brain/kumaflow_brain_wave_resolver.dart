@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../models/song.dart';
 import '../subsonic_service.dart';
 import 'kumaflow_brain_mapper.dart';
@@ -6,6 +8,7 @@ import 'kumaflow_brain_mapper.dart';
 /// Сервер теперь отдаёт external_id (Navidrome song id) — играем напрямую.
 /// Legacy (без external_id): getSong(track_id) -> search("title artist").
 /// Ненайденное НЕ рвёт очередь — возвращается в missing.
+/// ПАРАЛЛЕЛЬНОСТЬ: чанки по 4 (бережём Navidrome), порядок сохраняется.
 class KumaFlowBrainResolved {
   final Song song;
   final KumaFlowBrainTrack brain;
@@ -22,6 +25,8 @@ class KumaFlowBrainWaveResolver {
   final SubsonicService subsonic;
   KumaFlowBrainWaveResolver(this.subsonic);
 
+  static const int _concurrency = 4;
+
   String _norm(String s) => s.trim().toLowerCase();
 
   bool _titleMatch(String songTitle, String brainTitle) {
@@ -29,6 +34,58 @@ class KumaFlowBrainWaveResolver {
     final b = _norm(brainTitle);
     if (a.isEmpty || b.isEmpty) return false;
     return a == b || a.contains(b) || b.contains(a);
+  }
+
+  /// Резолв одного трека (бывшее тело цикла). null = missing.
+  Future<Song?> _resolveOne(KumaFlowBrainTrack t) async {
+    Song? song;
+    // 0) external_id есть — прямой getSong, без поиска. Точный путь.
+    final ext = t.externalId;
+    if (ext != null && ext.isNotEmpty) {
+      try {
+        song = await subsonic.getSong(ext).timeout(const Duration(seconds: 6));
+      } catch (_) {
+        song = null;
+      }
+      // external_id не найден на сервере — сразу missing, search не делаем,
+      // чтобы не подменить трек похожим.
+      return song;
+    }
+    // 1) legacy: прямой getSong — дёшево, вдруг id совпал.
+    try {
+      song = await subsonic
+          .getSong(t.trackId)
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      song = null;
+    }
+    // 2) поиск по title + artist.
+    if (song == null && (t.title.isNotEmpty || t.artist.isNotEmpty)) {
+      try {
+        final q = '${t.title} ${t.artist}'.trim();
+        final res = await subsonic
+            .search(q, songCount: 5, artistCount: 0, albumCount: 0)
+            .timeout(const Duration(seconds: 8));
+        if (res.songs.isNotEmpty) {
+          Song? best;
+          for (final s in res.songs) {
+            if (_titleMatch(s.title, t.title)) {
+              final sa = _norm(s.artist ?? '');
+              final ba = _norm(t.artist);
+              if (ba.isEmpty || sa.contains(ba) || ba.contains(sa)) {
+                best = s;
+                break;
+              }
+              best ??= s;
+            }
+          }
+          song = best ?? res.songs.first;
+        }
+      } catch (_) {
+        song = null;
+      }
+    }
+    return song;
   }
 
   Future<KumaFlowBrainWaveResolved> resolve(
@@ -40,68 +97,19 @@ class KumaFlowBrainWaveResolver {
     final missing = <KumaFlowBrainTrack>[];
     final list = tracks.take(maxTracks).toList();
     var done = 0;
-    for (final t in list) {
-      Song? song;
-      // 0) external_id есть — прямой getSong, без поиска. Точный путь.
-      final ext = t.externalId;
-      if (ext != null && ext.isNotEmpty) {
-        try {
-          song = await subsonic.getSong(ext).timeout(const Duration(seconds: 6));
-        } catch (_) {
-          song = null;
-        }
-        // external_id не найден на сервере (трек удалён?) — сразу в missing,
-        // search не делаем чтобы не подменить трек похожим.
-        if (song == null) {
-          missing.add(t);
-          done++;
-          try {
-            await onProgress?.call(done, list.length);
-          } catch (_) {}
-          continue;
-        }
-      } else {
-        // 1) legacy: прямой getSong — дёшево, вдруг id совпал.
-        try {
-          song = await subsonic
-              .getSong(t.trackId)
-              .timeout(const Duration(seconds: 6));
-        } catch (_) {
-          song = null;
+    for (var i = 0; i < list.length; i += _concurrency) {
+      final end = (i + _concurrency) < list.length ? i + _concurrency : list.length;
+      final chunk = list.sublist(i, end);
+      final settled = await Future.wait(chunk.map(_resolveOne));
+      for (var j = 0; j < chunk.length; j++) {
+        final song = settled[j];
+        if (song != null) {
+          found.add(KumaFlowBrainResolved(song, chunk[j]));
+        } else {
+          missing.add(chunk[j]);
         }
       }
-      // 2) поиск по title + artist.
-      if (song == null && (t.title.isNotEmpty || t.artist.isNotEmpty)) {
-        try {
-          final q = '${t.title} ${t.artist}'.trim();
-          final res = await subsonic
-              .search(q, songCount: 5, artistCount: 0, albumCount: 0)
-              .timeout(const Duration(seconds: 8));
-          if (res.songs.isNotEmpty) {
-            Song? best;
-            for (final s in res.songs) {
-              if (_titleMatch(s.title, t.title)) {
-                final sa = _norm(s.artist ?? '');
-                final ba = _norm(t.artist);
-                if (ba.isEmpty || sa.contains(ba) || ba.contains(sa)) {
-                  best = s;
-                  break;
-                }
-                best ??= s;
-              }
-            }
-            song = best ?? res.songs.first;
-          }
-        } catch (_) {
-          song = null;
-        }
-      }
-      if (song != null) {
-        found.add(KumaFlowBrainResolved(song, t));
-      } else {
-        missing.add(t);
-      }
-      done++;
+      done += chunk.length;
       try {
         await onProgress?.call(done, list.length);
       } catch (_) {}

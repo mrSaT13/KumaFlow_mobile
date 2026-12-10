@@ -58,14 +58,35 @@ extension PlayerJukebox on PlayerProvider {
     if (status.playlist.isNotEmpty && !identical(_queue, status.playlist)) {
       _queue = List.from(status.playlist);
       changed = true;
-    }
-    final clampedIndex = status.currentIndex.clamp(
-      0,
-      (_queue.length - 1).clamp(0, double.maxFinite.toInt()),
-    );
-    if (_currentIndex != clampedIndex) {
-      _currentIndex = clampedIndex;
+    } else if (status.playlist.isEmpty && _queue.isNotEmpty) {
+      _queue = [];
       changed = true;
+    }
+
+    if (_queue.isEmpty) {
+      if (_currentSong != null) {
+        _currentSong = null;
+        _resolvedArtworkUrl = null;
+        changed = true;
+      }
+      if (_currentIndex != -1) {
+        _currentIndex = -1;
+        changed = true;
+      }
+      if (_position != Duration.zero) {
+        _position = Duration.zero;
+        _positionController.add(Duration.zero);
+        changed = true;
+      }
+    } else {
+      final clampedIndex = status.currentIndex.clamp(
+        0,
+        _queue.length - 1,
+      );
+      if (_currentIndex != clampedIndex) {
+        _currentIndex = clampedIndex;
+        changed = true;
+      }
     }
     if (changed) {
       notifyListeners();

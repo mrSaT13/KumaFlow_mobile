@@ -47,7 +47,17 @@ extension PlayerQueueStore on PlayerProvider {
     }
   }
 
-  Future<void> _restoreQueueState() async {
+  Future<void> _restoreQueueState([int? expectedPlaybackEpoch]) async {
+    // Never overwrite a fresh selection or an explicitly cleared queue with
+    // older persisted state. Re-check after every awaited read as well.
+    final restorePlaybackEpoch = expectedPlaybackEpoch ?? _playbackEpoch;
+    bool canRestore() =>
+        _currentSong == null &&
+        _queue.isEmpty &&
+        !_isPlaying &&
+        _playbackEpoch == restorePlaybackEpoch;
+    if (!canRestore()) return;
+
     try {
       // П5: сначала пробуем id-путь (song_id → hydrate из songs).
       try {
@@ -77,7 +87,7 @@ extension PlayerQueueStore on PlayerProvider {
                 }
                 return true;
               }).toList();
-              if (restoredSongs.isNotEmpty) {
+              if (restoredSongs.isNotEmpty && canRestore()) {
                 targetIndex = targetIndex.clamp(0, restoredSongs.length - 1);
                 _queue = restoredSongs;
                 _currentIndex = targetIndex;
@@ -126,7 +136,7 @@ extension PlayerQueueStore on PlayerProvider {
         }).toList();
       }
 
-      if (restoredSongs.isEmpty) return;
+      if (restoredSongs.isEmpty || !canRestore()) return;
 
       final savedIndex = data['index'] as int? ?? 0;
       final savedSongId = data['songId'] as String? ?? '';

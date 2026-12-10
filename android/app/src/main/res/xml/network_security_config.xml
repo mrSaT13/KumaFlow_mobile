@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Allow cleartext traffic for all domains (development) -->
+    <!-- HTTP оставлен намеренно: у части пользователей сервер доступен
+         только как http://IP:port (локальная сеть/VPN), и жёсткий запрет
+         ломает подключение. Пароли при этом хранятся в Keystore/Keychain
+         (flutter_secure_storage), а Subsonic-авторизация по умолчанию идёт
+         salted-токеном, а не открытым паролем. Где возможно — HTTPS. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    
-    <!-- For production, specify only your server domain -->
-    <!-- 
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">your-server.com</domain>
-    </domain-config>
-    -->
 </network-security-config>
