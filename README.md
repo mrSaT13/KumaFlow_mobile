@@ -138,21 +138,23 @@ Navidrome :4533 (музыка)
 
 ### 🛠️ Разработка
 
-**Требования:** Flutter 3.44+ · JDK 21 · Android SDK 36
+**Требования:** Flutter 3.44+ · JDK 17+ (собрано на JDK 21) · Android SDK 36 для Android-сборки.
+Для Windows нужен Visual Studio 2022 с рабочей нагрузкой «Desktop development with C++», для Linux — `clang`, `ninja` и GTK 3.
 
 ```bash
 git clone https://github.com/mrSaT13/KumaFlow_mobile.git
 cd KumaFlow_mobile
 flutter pub get
-flutter analyze
+flutter analyze     # сейчас выдаёт несколько warning'ов — это не ошибки сборки
 flutter test
-flutter build apk --release   # Android
-flutter build windows --release
+flutter build apk --release      # Android
+flutter build windows --release  # Windows
+flutter build linux --release    # Linux
 ```
 
 Подпись релиза: `android/key.properties` и `release.jks` (локально, в git не идут; шаблон — `android/key.properties.example`).
 
-Структура (коротко): `lib/screens/` — экраны, `lib/widgets/` — hero-карточки и волна V1/V2/V3, `lib/providers/` — состояние, `lib/services/` — Subsonic, офлайн, ML, Brain и тексты (клиент Brain — `lib/services/kumaflow_brain/`), `lib/shaders/vibe_wave.frag` — V3-шейдер, `lib/l10n/` — 27 языков.
+Структура (коротко): `lib/screens/` — экраны, `lib/widgets/` — hero-карточки и волна V1/V2/V3, `lib/providers/` — состояние, `lib/services/` — Subsonic, офлайн, ML, Brain и тексты (клиент Brain — `lib/services/kumaflow_brain/`), `shaders/vibe_wave.frag` — V3-шейдер, `lib/l10n/` — 27 языков.
 
 Вклад приветствуется: Fork → ветка `feature/...` → commit → Push → Pull Request.
 
@@ -245,21 +247,23 @@ Prebuilt packages are published only in [**Releases**](https://github.com/mrSaT1
 
 ### 🛠 Development
 
-**Requirements:** Flutter 3.44+ · JDK 21 · Android SDK 36
+**Requirements:** Flutter 3.44+ · JDK 17+ (built with JDK 21) · Android SDK 36 for Android builds.
+Windows builds need Visual Studio 2022 with the "Desktop development with C++" workload; Linux builds need `clang`, `ninja` and GTK 3.
 
 ```bash
 git clone https://github.com/mrSaT13/KumaFlow_mobile.git
 cd KumaFlow_mobile
 flutter pub get
-flutter analyze
+flutter analyze     # currently reports a few warnings — they are not build errors
 flutter test
-flutter build apk --release   # Android
-flutter build windows --release
+flutter build apk --release      # Android
+flutter build windows --release  # Windows
+flutter build linux --release    # Linux
 ```
 
 Release signing: `android/key.properties` and `release.jks` (local only, never committed; template — `android/key.properties.example`).
 
-Structure: `lib/screens/` — screens, `lib/widgets/` — hero cards and wave V1/V2/V3, `lib/providers/` — state, `lib/services/` — Subsonic, offline, ML, Brain and lyrics (Brain client — `lib/services/kumaflow_brain/`), `lib/shaders/vibe_wave.frag` — V3 shader, `lib/l10n/` — 27 languages.
+Structure: `lib/screens/` — screens, `lib/widgets/` — hero cards and wave V1/V2/V3, `lib/providers/` — state, `lib/services/` — Subsonic, offline, ML, Brain and lyrics (Brain client — `lib/services/kumaflow_brain/`), `shaders/vibe_wave.frag` — V3 shader, `lib/l10n/` — 27 languages.
 
 Contributions are welcome: Fork → `feature/...` branch → commit → Push → Pull Request.
 
