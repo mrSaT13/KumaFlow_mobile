@@ -18,7 +18,6 @@ import '../theme/app_theme.dart';
 import '../utils/navigation_helper.dart';
 import '../widgets/widgets.dart';
 import '../widgets/app_gradient_background.dart';
-import '../widgets/compact_status_notice.dart';
 import '../l10n/app_localizations.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
@@ -99,19 +98,6 @@ class _MainScreenState extends State<MainScreen> {
     } catch (_) {}
   }
 
-  /// Проверить соединение (бывшая кнопка на офлайн-баннере).
-  Future<void> _retryConnection() async {
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final lib = Provider.of<LibraryProvider>(context, listen: false);
-    try {
-      await auth.retryConnection();
-    } catch (_) {}
-    try {
-      lib.setServerOfflineMode(OfflineService().isOfflineMode);
-      await lib.refreshOnline();
-    } catch (_) {}
-  }
-
   /// Показать тост «найден пульт» — сам исчезнет через 5 секунд.
   void _showRemoteToast(String label, String key) {
     if (_remoteToastShown.contains(key)) return;
@@ -125,11 +111,10 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
-  /// Уведомления сверху: исчезающий тост пульта + офлайн-пилюля справа.
-  Widget _buildStatusNotices(bool isLocalMode) {
-    // Пустой SafeArea добавлял бы второй status-bar padding к шапке главной,
-    // из-за чего приветствие висело слишком низко.
-    if (_remoteToastLabel == null && !widget.isOfflineMode && !isLocalMode) {
+  /// Уведомления сверху: только исчезающий тост пульта.
+  /// Индикатор сети переехал в шапку главной рядом с колокольчиком.
+  Widget _buildStatusNotices() {
+    if (_remoteToastLabel == null) {
       return const SizedBox.shrink();
     }
     return SafeArea(
@@ -140,21 +125,6 @@ class _MainScreenState extends State<MainScreen> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             _buildRemoteToast(),
-            if (widget.isOfflineMode || isLocalMode) ...[
-              const SizedBox(height: 4),
-              CompactStatusNotice(
-                icon: isLocalMode
-                    ? CupertinoIcons.folder_fill
-                    : CupertinoIcons.wifi_slash,
-                color: isLocalMode ? Colors.indigo : Colors.orange,
-                label: isLocalMode
-                    ? AppLocalizations.of(context)!.localFilesModeBanner
-                    : AppLocalizations.of(context)!.offlineModeBanner,
-                actionLabel: isLocalMode ? null : 'Проверить',
-                onAction: isLocalMode ? null : _retryConnection,
-                autoCollapseOnce: true,
-              ),
-            ],
           ],
         ),
       ),
@@ -703,7 +673,7 @@ class _MainScreenState extends State<MainScreen> {
               resizeToAvoidBottomInset: false,
               body: Column(
                 children: [
-                  _buildStatusNotices(isLocalMode),
+                  _buildStatusNotices(),
                   if (isLocalMode)
                     Selector<LocalMusicService, (bool, double, String)>(
                       selector: (_, s) =>

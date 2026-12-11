@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../providers/library_provider.dart';
+import 'background_keep_alive.dart';
+import 'kumaflow_brain/kumaflow_brain_bridge.dart';
 import 'offline_service.dart';
 
 /// Android progress notifications for library sync and track downloads.
@@ -26,9 +29,11 @@ class SyncNotificationService {
 
   static const String _syncChannelId = 'kumaflow_sync';
   static const String _downloadChannelId = 'kumaflow_download';
+  static const String _brainChannelId = 'kumaflow_brain_sync';
   static const int _syncNotifId = 1001;
   static const int _downloadNotifId = 1002;
   static const int _singleNotifId = 1003;
+  static const int _brainNotifId = 1004;
 
   DateTime _lastSyncPush = DateTime.fromMillisecondsSinceEpoch(0);
   int _lastSyncPct = -1;
@@ -40,6 +45,9 @@ class SyncNotificationService {
   int _lastDownloadDone = -1;
   bool _downloadVisible = false;
   bool _singleVisible = false;
+  KumaFlowBrainBridge? _brain;
+  VoidCallback? _brainListener;
+  bool _brainVisible = false;
   DateTime _lastSinglePush = DateTime.fromMillisecondsSinceEpoch(0);
   int _lastSinglePct = -1;
   int _lastSingleCount = -1;
@@ -86,6 +94,13 @@ class SyncNotificationService {
           importance: Importance.low,
         ),
       );
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _brainChannelId,
+          'Синхронизация с мозгом',
+          importance: Importance.low,
+        ),
+      );
       _ready = true;
     } catch (e) {
       debugPrint('[SyncNotif] init failed: $e');
@@ -109,7 +124,11 @@ class SyncNotificationService {
   }
 
   /// Subscribes to sync + download progress. Fire-and-forget from main().
-  Future<void> attach(LibraryProvider lib, OfflineService offline) async {
+  Future<void> attach(
+    LibraryProvider lib,
+    OfflineService offline, {
+    KumaFlowBrainBridge? brain,
+  }) async {
     if (!Platform.isAndroid) return;
     if (_attached) return;
     _attached = true;
@@ -123,6 +142,12 @@ class SyncNotificationService {
     // Одиночные треки (вне батча): прогресс по каждому чанку.
     _singleListener = () => _onSingle(offline);
     offline.addListener(_singleListener!);
+    // Синхронизация с мозгом (ручная, из настроек).
+    if (brain != null) {
+      _brain = brain;
+      _brainListener = () => _onBrain(brain);
+      brain.addListener(_brainListener!);
+    }
   }
 
   /// Отписка — чтобы не было дублей при повторном attach.
@@ -141,12 +166,23 @@ class SyncNotificationService {
       } catch (_) {}
       _singleListener = null;
     }
+    if (_brainListener != null && _brain != null) {
+      try {
+        _brain?.removeListener(_brainListener!);
+      } catch (_) {}
+    }
+    _brainListener = null;
+    _brain = null;
     _syncListener = null;
     _downloadListener = null;
     _attachedLib = null;
     _attachedOffline = null;
     _attached = false;
   }
+
+  /// Публичная проверка/запрос разрешения на уведомления (Android 13+).
+  /// Вызываем на старте, иначе прогресс синка/скачиваний может быть не виден.
+  Future<bool> ensurePermission() => _ensurePermission();
 
   bool _throttleOk(
     DateTime last,
@@ -248,7 +284,47 @@ class SyncNotificationService {
     } catch (_) {}
   }
 
+  final Set<String> _activeTasks = {};
+
+  /// Держим foreground-service, пока есть хоть одна долгая задача.
+  void _setTaskActive(String key, bool active) {
+    if (active) {
+      if (_activeTasks.add(key)) unawaited(BackgroundKeepAlive.acquire());
+    } else {
+      if (_activeTasks.remove(key)) unawaited(BackgroundKeepAlive.release());
+    }
+  }
+
+  void _onBrain(KumaFlowBrainBridge bridge) {
+    _setTaskActive('brain', bridge.isSyncing);
+    if (bridge.isSyncing) {
+      if (_brainVisible) return;
+      _brainVisible = true;
+      unawaited(_showProgress(
+        id: _brainNotifId,
+        channelId: _brainChannelId,
+        channelName: 'Синхронизация с мозгом',
+        title: 'Синхронизация с KumaFlow Brain',
+        body: 'Обмен вкусом, историей и рейтингами…',
+        done: 0,
+        total: 0,
+      ));
+      return;
+    }
+    if (!_brainVisible) return;
+    _brainVisible = false;
+    unawaited(_showDone(
+      id: _brainNotifId,
+      channelId: _brainChannelId,
+      channelName: 'Синхронизация с мозгом',
+      title: 'KumaFlow Brain синхронизирован',
+      body: 'Профиль вкуса обновлён',
+    ));
+    Future.delayed(const Duration(seconds: 4), () => _cancel(_brainNotifId));
+  }
+
   void _onSync(LibraryProvider lib) {
+    _setTaskActive('sync', lib.isSyncing);
     if (!lib.isSyncing) {
       if (!_syncVisible) return;
       _syncVisible = false;
@@ -292,6 +368,7 @@ class SyncNotificationService {
 
   void _onDownload(OfflineService offline) {
     final st = offline.downloadState.value;
+    _setTaskActive('download', st.isDownloading);
     if (!st.isDownloading) {
       if (!_downloadVisible) return;
       _downloadVisible = false;
@@ -341,6 +418,7 @@ class SyncNotificationService {
   /// Батч идёт — его нотификация главная, одиночную прячем.
   void _onSingle(OfflineService offline) {
     if (offline.downloadState.value.isDownloading) {
+      _setTaskActive('single', false);
       if (_singleVisible) {
         _singleVisible = false;
         _lastSinglePct = -1;
@@ -361,6 +439,7 @@ class SyncNotificationService {
         if (title.isEmpty) title = offline.downloadTitles[id] ?? '';
       });
     } catch (_) {}
+    _setTaskActive('single', n > 0);
     if (n == 0) {
       if (!_singleVisible) return;
       _singleVisible = false;

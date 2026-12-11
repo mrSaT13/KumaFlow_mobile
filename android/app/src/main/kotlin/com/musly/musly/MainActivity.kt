@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : AudioServiceFragmentActivity() {
     private var widgetCommandChannel: MethodChannel? = null
     private var widgetCommandReceiver: BroadcastReceiver? = null
+    private var keepAliveChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -72,6 +73,25 @@ class MainActivity : AudioServiceFragmentActivity() {
                     result.success(true)
                 }
                 "showWidget" -> {
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Keep-alive foreground service for long syncs/downloads
+        keepAliveChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.kumaflow/keepalive"
+        )
+        keepAliveChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    DownloadKeepAliveService.start(this)
+                    result.success(true)
+                }
+                "stop" -> {
+                    DownloadKeepAliveService.stop(this)
                     result.success(true)
                 }
                 else -> result.notImplemented()

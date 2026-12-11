@@ -47,6 +47,11 @@ class _SettingsServerTabState extends State<SettingsServerTab> {
       padding: const EdgeInsets.symmetric(vertical: 16),
       children: [
         _buildSection(
+          title: l10n.sectionSourceMode,
+          children: [_buildSourceModeTile(authProvider, l10n)],
+        ),
+        const SizedBox(height: 24),
+        _buildSection(
           title: l10n.sectionServerConnection,
           children: [
             _buildInfoTile(
@@ -105,6 +110,67 @@ class _SettingsServerTabState extends State<SettingsServerTab> {
         const SizedBox(height: 40),
       ],
     );
+  }
+
+  Widget _buildSourceModeTile(
+      AuthProvider authProvider, AppLocalizations l10n) {
+    final isLocal = authProvider.isLocalOnlyMode;
+    final accent = Theme.of(context).colorScheme.primary;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: Icon(
+        isLocal ? CupertinoIcons.folder_fill : CupertinoIcons.cloud_fill,
+        color: isLocal ? Colors.indigo : accent,
+      ),
+      title: Text(
+        isLocal ? l10n.sourceModeLocalTitle : l10n.sourceModeServerTitle,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        isLocal ? l10n.sourceModeLocalHint : l10n.sourceModeServerHint,
+        style: TextStyle(
+          fontSize: 12,
+          color: _isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText,
+        ),
+      ),
+      trailing: TextButton(
+        onPressed: () => _confirmSourceSwitch(authProvider, isLocal),
+        child: Text(isLocal
+            ? l10n.switchToServer
+            : l10n.switchToLocalFiles),
+      ),
+    );
+  }
+
+  Future<void> _confirmSourceSwitch(
+      AuthProvider authProvider, bool isLocal) async {
+    final l10n = AppLocalizations.of(context)!;
+    final toServer = isLocal;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(toServer ? l10n.switchToServer : l10n.switchToLocalFiles),
+        content: Text(toServer
+            ? l10n.switchToServerHint
+            : l10n.switchToLocalHint),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.continueLabel),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (toServer) {
+      await authProvider.switchToServer();
+    } else {
+      await authProvider.setLocalOnlyMode(true);
+    }
   }
 
   Widget _buildSection({

@@ -1952,4 +1952,52 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get thankYouFeedback => 'Thank you for your feedback!';
+
+  @override
+  String get sectionSourceMode => 'MUSIC SOURCE';
+
+  @override
+  String get loginServerType => 'Server type';
+
+  @override
+  String get loginLocalFolder => 'Local folder';
+
+  @override
+  String get loginLocalFolderHint =>
+      'Play music directly from folders on your device. No server required.';
+
+  @override
+  String get loginYoutubeHint =>
+      'YouTube Music streams music directly from YouTube. No account required — tap Connect to start.';
+
+  @override
+  String get sourceModeLocalTitle => 'Local files';
+
+  @override
+  String get sourceModeServerTitle => 'Server';
+
+  @override
+  String get sourceModeLocalHint =>
+      'Music is played from folders on this device';
+
+  @override
+  String get sourceModeServerHint =>
+      'Music is streamed from your Subsonic/Navidrome server';
+
+  @override
+  String get switchToServer => 'Connect to server';
+
+  @override
+  String get switchToLocalFiles => 'Switch to local files';
+
+  @override
+  String get switchToServerHint =>
+      'Local mode will be turned off. You will return to the login screen to enter the server URL and credentials.';
+
+  @override
+  String get switchToLocalHint =>
+      'The server connection will be disabled. The app will scan music folders on this device. You can switch back later in Settings → Server.';
+
+  @override
+  String get continueLabel => 'Continue';
 }

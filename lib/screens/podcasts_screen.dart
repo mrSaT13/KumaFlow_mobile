@@ -6,6 +6,7 @@ import '../widgets/app_gradient_background.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/podcast_provider.dart';
 import '../providers/player_provider.dart';
+import '../models/podcast.dart';
 import '../services/theme_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/navigation_helper.dart';

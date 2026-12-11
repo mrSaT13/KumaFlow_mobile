@@ -39,26 +39,28 @@ class KumaFlowBrainWaveResolver {
   /// Резолв одного трека (бывшее тело цикла). null = missing.
   Future<Song?> _resolveOne(KumaFlowBrainTrack t) async {
     Song? song;
-    // 0) external_id есть — прямой getSong, без поиска. Точный путь.
+    final tried = <String>{};
+
+    Future<Song?> byId(String id) async {
+      if (id.isEmpty || !tried.add(id)) return null;
+      try {
+        return await subsonic.getSong(id).timeout(const Duration(seconds: 6));
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // 0) external_id — точный путь.
     final ext = t.externalId;
     if (ext != null && ext.isNotEmpty) {
-      try {
-        song = await subsonic.getSong(ext).timeout(const Duration(seconds: 6));
-      } catch (_) {
-        song = null;
-      }
-      // external_id не найден на сервере — сразу missing, search не делаем,
-      // чтобы не подменить трек похожим.
-      return song;
+      song = await byId(ext);
+      if (song != null) return song;
+      // Не отдаём missing сразу: external_id мог быть устаревшим/чужим.
+      // Пробуем track_id и title+artist, как в legacy-пути. Иначе один
+      // битый external_id навсегда уводит трек в pendingExcludeIds.
     }
-    // 1) legacy: прямой getSong — дёшево, вдруг id совпал.
-    try {
-      song = await subsonic
-          .getSong(t.trackId)
-          .timeout(const Duration(seconds: 6));
-    } catch (_) {
-      song = null;
-    }
+    // 1) legacy: прямой getSong(track_id).
+    song = await byId(t.trackId);
     // 2) поиск по title + artist.
     if (song == null && (t.title.isNotEmpty || t.artist.isNotEmpty)) {
       try {

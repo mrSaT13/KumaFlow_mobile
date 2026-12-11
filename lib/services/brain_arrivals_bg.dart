@@ -7,6 +7,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'brain_notification_routing.dart';
+
 /// Фоновая проверка новинок от отслеживаемых артистов.
 ///
 /// Лёгкий опрос (unread-count + список), без скачивания: найденное
@@ -95,11 +97,12 @@ Future<void> runBrainArrivalsCheck() async {
       if (id.isEmpty || n['read_at'] != null || seen.contains(id)) {
         continue;
       }
-      if ('${n['kind'] ?? ''}' != 'discovery') continue;
+      if (!shouldShowBrainNotification(n)) continue;
       await _showArrival(
           title: '${n['title'] ?? 'Новое поступление'}',
           body: '${n['body'] ?? ''}',
-          tag: id);
+          tag: id,
+          payload: yearInReviewPayload(n));
       final meta = n['meta'];
       final tracks = (meta is Map) ? meta['tracks'] : null;
       if (tracks is List) {
@@ -144,7 +147,8 @@ int _asInt(dynamic v) {
 Future<void> _showArrival(
     {required String title,
     required String body,
-    required String tag}) async {
+    required String tag,
+    String? payload}) async {
   try {
     final plugin = FlutterLocalNotificationsPlugin();
     const android =
@@ -184,6 +188,7 @@ Future<void> _showArrival(
           color: Color(0xFF7C4DFF),
         ),
       ),
+      payload: payload,
     );
   } catch (e) {
     debugPrint('[ArrivalsBG] show failed: $e');

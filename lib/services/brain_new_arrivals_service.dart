@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'brain_arrivals_bg.dart'
     show kArrivalsPendingKey, kArrivalsSeenKey;
+import 'brain_notification_routing.dart';
+import 'notification_router.dart';
 import 'kumaflow_brain/kumaflow_brain_bridge.dart';
 
 /// Новинки от отслеживаемых артистов.
@@ -101,6 +103,9 @@ class BrainNewArrivalsService extends ChangeNotifier {
           iOS: darwin,
           macOS: darwin,
         ),
+        onDidReceiveNotificationResponse: (resp) {
+          NotificationRouter.handlePayload(resp.payload);
+        },
       );
       final androidPlugin = _plugin
           .resolvePlatformSpecificImplementation<
@@ -142,9 +147,11 @@ class BrainNewArrivalsService extends ChangeNotifier {
   /// только там где есть permission.
   Future<void> attach(KumaFlowBrainBridge bridge,
       {Future<Set<String>> Function(List<Map<String, String>> tracks)?
-          onTracks}) async {
+          onTracks,
+      Future<void> Function()? onPlaylistsReady}) async {
     await _init();
     _onTracks = onTracks;
+    _onPlaylistsReady = onPlaylistsReady;
     _timer?.cancel();
     _timer = Timer.periodic(
       const Duration(minutes: 15),
@@ -159,6 +166,14 @@ class BrainNewArrivalsService extends ChangeNotifier {
   Future<void> refreshNow(KumaFlowBrainBridge bridge) => _check(bridge);
 
   Future<Set<String>> Function(List<Map<String, String>> tracks)? _onTracks;
+  Future<void> Function()? _onPlaylistsReady;
+
+  bool _isPlaylistReadyNotification(Map<String, dynamic> n) {
+    final link = '${n['link'] ?? ''}';
+    if (link.startsWith('/playlists')) return true;
+    final text = '${n['title'] ?? ''} ${n['body'] ?? ''}'.toLowerCase();
+    return text.contains('плейлист') || text.contains('playlist');
+  }
 
   /// Ручной дренаж очереди (например, по возврату в приложение).
   Future<void> drainPending() => _drainPending();
@@ -251,12 +266,23 @@ class BrainNewArrivalsService extends ChangeNotifier {
             seen.contains(id)) {
           continue;
         }
-        // Новинки от подписок; остальное (волна/дрейф/техника) не пушим.
-        if ('${notif['kind'] ?? ''}' != 'discovery') continue;
+        // Новинки от подписок + итоги года + готовые плейлисты;
+        // остальное (волна/дрейф/техника) в шторку не пушим.
+        final isPlaylist = _isPlaylistReadyNotification(notif);
+        if (!shouldShowBrainNotification(notif) && !isPlaylist) continue;
+        if (isPlaylist) {
+          // Мозг сгенерировал плейлисты — тихо подтягиваем список.
+          try {
+            await _onPlaylistsReady?.call();
+          } catch (e) {
+            debugPrint('[Arrivals] playlist refresh failed: $e');
+          }
+        }
         await _show(
           title: '${notif['title'] ?? 'Новое поступление'}',
           body: '${notif['body'] ?? ''}',
           tag: id,
+          payload: yearInReviewPayload(notif),
         );
         // Треки в очередь докачки (та же cap 200, что и в фоне).
         final meta = notif['meta'];
@@ -419,7 +445,10 @@ class BrainNewArrivalsService extends ChangeNotifier {
   }
 
   Future<void> _show(
-      {required String title, required String body, required String tag}) async {
+      {required String title,
+      required String body,
+      required String tag,
+      String? payload}) async {
     if (!_ready) return;
     if (!await _ensurePermission()) return;
     try {
@@ -440,6 +469,7 @@ class BrainNewArrivalsService extends ChangeNotifier {
         body: body,
         notificationDetails:
             NotificationDetails(android: androidDetails),
+        payload: payload,
       );
     } catch (e) {
       debugPrint('[Arrivals] show failed: $e');

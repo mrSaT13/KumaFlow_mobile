@@ -3675,6 +3675,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Thank you for your feedback!'**
   String get thankYouFeedback;
+
+  /// No description provided for @sectionSourceMode.
+  ///
+  /// In en, this message translates to:
+  /// **'MUSIC SOURCE'**
+  String get sectionSourceMode;
+
+  /// No description provided for @loginServerType.
+  ///
+  /// In en, this message translates to:
+  /// **'Server type'**
+  String get loginServerType;
+
+  /// No description provided for @loginLocalFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Local folder'**
+  String get loginLocalFolder;
+
+  /// No description provided for @loginLocalFolderHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Play music directly from folders on your device. No server required.'**
+  String get loginLocalFolderHint;
+
+  /// No description provided for @loginYoutubeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music streams music directly from YouTube. No account required — tap Connect to start.'**
+  String get loginYoutubeHint;
+
+  /// No description provided for @sourceModeLocalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Local files'**
+  String get sourceModeLocalTitle;
+
+  /// No description provided for @sourceModeServerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Server'**
+  String get sourceModeServerTitle;
+
+  /// No description provided for @sourceModeLocalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Music is played from folders on this device'**
+  String get sourceModeLocalHint;
+
+  /// No description provided for @sourceModeServerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Music is streamed from your Subsonic/Navidrome server'**
+  String get sourceModeServerHint;
+
+  /// No description provided for @switchToServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to server'**
+  String get switchToServer;
+
+  /// No description provided for @switchToLocalFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to local files'**
+  String get switchToLocalFiles;
+
+  /// No description provided for @switchToServerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Local mode will be turned off. You will return to the login screen to enter the server URL and credentials.'**
+  String get switchToServerHint;
+
+  /// No description provided for @switchToLocalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The server connection will be disabled. The app will scan music folders on this device. You can switch back later in Settings → Server.'**
+  String get switchToLocalHint;
+
+  /// No description provided for @continueLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get continueLabel;
 }
 
 class _AppLocalizationsDelegate

@@ -247,6 +247,28 @@ class KumaFlowBrainClient {
         {if (year != null) 'year': year, if (month != null) 'month': month});
   }
 
+  // ---------- year in review (нативная страница «Итоги года») ----------
+  Future<Map<String, dynamic>> getYearSummary({int? year, String? userId}) {
+    return _get('/api/me/year', {
+      if (year != null) 'year': year,
+      if (userId != null && userId.isNotEmpty) 'user_id': userId,
+    });
+  }
+
+  Future<Map<String, dynamic>> generateYearSummary({
+    int? year,
+    String? userId,
+    String? lang,
+    bool force = true,
+  }) {
+    return _post('/api/me/year/generate', {
+      if (year != null) 'year': year,
+      if (userId != null && userId.isNotEmpty) 'user_id': userId,
+      if (lang != null && lang.isNotEmpty) 'lang': lang,
+      'force': force,
+    });
+  }
+
   Future<Map<String, dynamic>> getDrift(String userId, {int weeksAgo = 4}) =>
       _get('/api/users/$userId/drift', {'weeks_ago': weeksAgo});
 
@@ -481,6 +503,10 @@ class KumaFlowBrainClient {
   /// server/app/api/sonar.py + docs/mobile-integration.md).
   Future<Map<String, dynamic>> sonarStatus() => _get('/api/sonar/');
 
+  /// Запуск снятия отпечатков библиотеки (нужен admin-токен мозга).
+  Future<Map<String, dynamic>> sonarEnroll({int limit = 0, bool force = false}) =>
+      _post('/api/sonar/enroll?limit=$limit&force=$force');
+
   /// POST /api/sonar/recognize (multipart, поле audio, запись ~10с).
   /// Ответ: {ok, match{track_id, external_id, title, artist_name,...}|null,
   /// query_hashes, took_ms}. match=null = не узнал.
@@ -545,7 +571,31 @@ class KumaFlowBrainClient {
   Future<Map<String, dynamic>> markAllRead({String? userId}) => _post(
       '/api/notifications/read-all', {if (userId != null) 'user_id': userId});
 
-  // ---------- covers (ETag + 304 — кешировать агрессивно, греть пачками по 8) ----------
+  // ---------- FCM push ----------
+  Future<Map<String, dynamic>> registerPushToken({
+    required String token,
+    String platform = 'android',
+    String? device,
+    String? userId,
+  }) {
+    return _post('/api/push/register', {
+      'token': token,
+      'platform': platform,
+      if (device != null && device.isNotEmpty) 'device': device,
+      if (userId != null && userId.isNotEmpty) 'user_id': userId,
+    });
+  }
+
+  Future<Map<String, dynamic>> unregisterPushToken({
+    required String token,
+    String? userId,
+  }) {
+    return _post('/api/push/unregister', {
+      'token': token,
+      if (userId != null && userId.isNotEmpty) 'user_id': userId,
+    });
+  }
+
   String coverUrl(String trackId, {int size = 300}) {
     final t = (authToken != null && authToken!.isNotEmpty) ? '&token=$authToken' : '';
     return '$_b/api/covers/track/$trackId?size=$size$t';

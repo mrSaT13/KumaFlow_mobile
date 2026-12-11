@@ -2954,7 +2954,7 @@ class _SongInfoState extends State<_SongInfo> {
                         if (confirm == true) {
                           await off.deleteSong(song.id);
                           // also ensure podcast delete if podcast track
-                          try { final path = off.getPodcastLocalPath(song.id); if (path!=null) { final f = File(path); if (await f.exists()) await f.delete(); } } catch(_){}
+                          try { await off.deletePodcastEpisode(song.id.replaceFirst('podcast:', '')); } catch(_){}
                           if (context.mounted) Navigator.pop(sheetContext);
                         }
                       },

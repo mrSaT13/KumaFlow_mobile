@@ -243,6 +243,8 @@ class ServerConfig {
 
   bool get isValid {
     if (serverUrl.isEmpty) return false;
+    // Локальная папка не требует логина/пароля и должна переживать рестарт.
+    if (serverType == 'local' || serverFamily == 'local') return true;
     final hasApiKey = subsonicApiKey != null && subsonicApiKey!.trim().isNotEmpty;
     if (serverFamily == 'subsonic' && hasApiKey) return true;
     return username.isNotEmpty && password.isNotEmpty;

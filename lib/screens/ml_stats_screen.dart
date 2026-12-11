@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/library_provider.dart';
 import '../services/subsonic_service.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +13,7 @@ import '../services/local_analytics_service.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
 import '../services/kumaflow_brain/kumaflow_brain_client.dart';
 import '../services/kumaflow_brain/kumaflow_brain_settings.dart';
+import 'wrapped_screen.dart';
 
 /// ML listening statistics screen with charts, heatmap, and achievement tracking.
 ///
@@ -32,20 +35,33 @@ class _MLStatsScreenState extends State<MLStatsScreen> {
   void initState() {
     super.initState();
     _provider = MLStatsProvider();
-    _provider.loadStats().then((_) {
-      if (!mounted) return;
-      // Best-effort: догрузить статистику мозга поверх локальной.
-      try {
-        final bridge =
-            Provider.of<KumaFlowBrainBridge>(context, listen: false);
-        final settings =
-            Provider.of<KumaFlowBrainSettings>(context, listen: false);
-        final client = bridge.client;
-        if (client != null && settings.userId.isNotEmpty) {
-          _provider.loadBrainStats(client, settings.userId);
-        }
-      } catch (_) {}
-    });
+    // Сначала локальные данные, затем кеш мозга и свежая сеть.
+    _refreshStats(forceBrain: false);
+  }
+
+  Future<void> _refreshStats({bool forceBrain = true}) async {
+    await _provider.loadStats();
+    if (!mounted) return;
+    try {
+      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      final settings =
+          Provider.of<KumaFlowBrainSettings>(context, listen: false);
+      final client = bridge.client;
+      if (client != null && settings.userId.isNotEmpty) {
+        await _provider.loadBrainStats(
+          client,
+          settings.userId,
+          force: forceBrain,
+        );
+      }
+    } catch (_) {}
+  }
+
+  String _formatBrainUpdated(DateTime dt) {
+    final local = dt.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(local.day)}.${two(local.month)}.${local.year} '
+        '${two(local.hour)}:${two(local.minute)}';
   }
 
   @override
@@ -65,7 +81,22 @@ class _MLStatsScreenState extends State<MLStatsScreen> {
         backgroundColor: Colors.transparent,
         appBar: AppBar(backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF121212).withValues(alpha: 0.72) : Colors.white.withValues(alpha: 0.82), surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 8, shadowColor: Colors.black.withValues(alpha: 0.35),
           title: const Text('Статистика прослушиваний'),
-          
+          actions: [
+            IconButton(
+              tooltip: 'Обновить',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: () => _refreshStats(),
+            ),
+            IconButton(
+              tooltip: 'Итоги года',
+              icon: const Icon(Icons.auto_awesome_rounded),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const WrappedScreen()),
+              ),
+            ),
+          ],
         ),
         body: Consumer<MLStatsProvider>(
           builder: (context, provider, _) {
@@ -73,20 +104,47 @@ class _MLStatsScreenState extends State<MLStatsScreen> {
               return const Center(child: CircularProgressIndicator());
             }
 
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _buildOverviewCards(provider, isDark),
-                const SizedBox(height: 20),
-                _buildTopGenresChart(provider, isDark),
-                const SizedBox(height: 20),
-                _buildTopArtists(provider, isDark),
-                const SizedBox(height: 20),
-                _buildActivityHeatmap(provider, isDark),
-                const SizedBox(height: 20),
-                _buildAchievements(provider, isDark),
-                const SizedBox(height: 40),
-              ],
+            return RefreshIndicator(
+              onRefresh: () => _refreshStats(),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (provider.brainMerged &&
+                      provider.brainUpdatedAt != null) ...[
+                    Row(
+                      children: [
+                        const Icon(Icons.psychology_alt_rounded,
+                            size: 16, color: Colors.purple),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'KumaFlow Brain · '
+                            '${_formatBrainUpdated(provider.brainUpdatedAt!)}'
+                            '${provider.brainFromCache ? ' · кеш' : ''}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark
+                                  ? Colors.white54
+                                  : Colors.black45,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _buildOverviewCards(provider, isDark),
+                  const SizedBox(height: 20),
+                  _buildTopGenresChart(provider, isDark),
+                  const SizedBox(height: 20),
+                  _buildTopArtists(provider, isDark),
+                  const SizedBox(height: 20),
+                  _buildActivityHeatmap(provider, isDark),
+                  const SizedBox(height: 20),
+                  _buildAchievements(provider, isDark),
+                  const SizedBox(height: 40),
+                ],
+              ),
             );
           },
         ),
@@ -604,6 +662,8 @@ class MLStatsProvider extends ChangeNotifier {
   List<_Achievement> achievements = [];
   /// true, когда поверх локальной статистики успешно легли данные мозга.
   bool brainMerged = false;
+  DateTime? brainUpdatedAt;
+  bool brainFromCache = false;
 
   String get formattedTotalTime {
     final hours = totalMinutes ~/ 60;
@@ -728,10 +788,14 @@ class MLStatsProvider extends ChangeNotifier {
   }
 
   /// Best-effort слой мозга поверх локальной статистики.
-  /// Парсит wrapped/profile дефенсивно (не знаем точную схему сервера) —
-  /// при любой несовместимости локальные данные остаются как были.
+  /// Сначала применяет кеш с прошлого раза (мгновенно), затем тянет свежие
+  /// wrapped/profile и обновляет кеш. force=true — только сеть.
   Future<void> loadBrainStats(
-      KumaFlowBrainClient client, String userId) async {
+      KumaFlowBrainClient client, String userId,
+      {bool force = false}) async {
+    if (!force) {
+      await loadBrainStatsCache();
+    }
     try {
       Map<String, dynamic>? wrapped;
       Map<String, dynamic>? profile;
@@ -747,71 +811,115 @@ class MLStatsProvider extends ChangeNotifier {
       } catch (_) {}
       if (wrapped == null && profile == null) return;
 
-      var changed = false;
-
-      // --- Жанры мозга ---
-      final brainGenres = _parseBrainGenres(wrapped, profile);
-      if (brainGenres.isNotEmpty) {
-        final total =
-            brainGenres.values.fold(0.0, (s, v) => s + v);
-        if (total > 0) {
-          genreDistribution = (brainGenres.entries
-                  .map((e) => _GenreStat(e.key, e.value / total * 100))
-                  .toList()
-                ..sort((a, b) => b.percentage.compareTo(a.percentage)))
-              .take(5)
-              .toList();
-          changed = true;
-        }
-      }
-
-      // --- Артисты мозга ---
-      final brainArtists = _parseBrainArtists(wrapped, profile);
-      if (brainArtists.isNotEmpty) {
-        // Мержим с локальными: мозг знает серверную историю целиком.
-        final merged = <String, _ArtistStat>{};
-        for (final a in topArtists) {
-          merged[a.name.toLowerCase()] = a;
-        }
-        for (final e in brainArtists.entries) {
-          final key = e.key.toLowerCase();
-          final local = merged[key];
-          if (local == null) {
-            merged[key] = _ArtistStat(e.key, e.value);
-          } else if (e.value > local.playCount) {
-            merged[key] =
-                _ArtistStat(local.name, e.value, coverArtId: local.coverArtId);
-          }
-        }
-        final sorted = merged.values.toList()
-          ..sort((a, b) => b.playCount.compareTo(a.playCount));
-        topArtists = sorted.take(10).toList();
-        changed = true;
-      }
-
-      // --- Время/треки мозга ---
-      final brainTotals = _parseBrainTotals(wrapped, profile);
-      final bTracks = brainTotals['tracks'] ?? 0;
-      final bMinutes = brainTotals['minutes'] ?? 0;
-      if (bTracks > totalTracks) {
-        totalTracks = bTracks;
-        changed = true;
-      }
-      if (bMinutes > totalMinutes) {
-        totalMinutes = bMinutes;
-        changed = true;
-      }
-
-      if (changed) {
-        brainMerged = true;
-        _rebuildAchievements(
-          artistCount: topArtists.length,
-          nightPlays: 0,
-        );
-        notifyListeners();
-      }
+      _applyBrainData(wrapped, profile);
+      brainUpdatedAt = DateTime.now();
+      brainFromCache = false;
+      notifyListeners();
+      await _saveBrainCache(wrapped, profile);
     } catch (_) {
       // Тихий best-effort: локальная статистика уже показана.
+    }
+  }
+
+  static const _brainCacheKey = 'ml_stats_brain_cache_v1';
+
+  Future<void> loadBrainStatsCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_brainCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final wrapped = data['wrapped'] is Map
+          ? Map<String, dynamic>.from(data['wrapped'] as Map)
+          : null;
+      final profile = data['profile'] is Map
+          ? Map<String, dynamic>.from(data['profile'] as Map)
+          : null;
+      if (wrapped == null && profile == null) return;
+      _applyBrainData(wrapped, profile);
+      brainUpdatedAt = DateTime.tryParse('${data['ts'] ?? ''}');
+      brainFromCache = true;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveBrainCache(
+      Map<String, dynamic>? wrapped, Map<String, dynamic>? profile) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _brainCacheKey,
+        jsonEncode({
+          'ts': DateTime.now().toIso8601String(),
+          'wrapped': wrapped,
+          'profile': profile,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _applyBrainData(
+      Map<String, dynamic>? wrapped, Map<String, dynamic>? profile) {
+    var changed = false;
+
+    // --- Жанры мозга ---
+    final brainGenres = _parseBrainGenres(wrapped, profile);
+    if (brainGenres.isNotEmpty) {
+      final total = brainGenres.values.fold(0.0, (s, v) => s + v);
+      if (total > 0) {
+        genreDistribution = (brainGenres.entries
+                .map((e) => _GenreStat(e.key, e.value / total * 100))
+                .toList()
+              ..sort((a, b) => b.percentage.compareTo(a.percentage)))
+            .take(5)
+            .toList();
+        changed = true;
+      }
+    }
+
+    // --- Артисты мозга ---
+    final brainArtists = _parseBrainArtists(wrapped, profile);
+    if (brainArtists.isNotEmpty) {
+      // Мержим с локальными: мозг знает серверную историю целиком.
+      final merged = <String, _ArtistStat>{};
+      for (final a in topArtists) {
+        merged[a.name.toLowerCase()] = a;
+      }
+      for (final e in brainArtists.entries) {
+        final key = e.key.toLowerCase();
+        final local = merged[key];
+        if (local == null) {
+          merged[key] = _ArtistStat(e.key, e.value);
+        } else if (e.value > local.playCount) {
+          merged[key] =
+              _ArtistStat(local.name, e.value, coverArtId: local.coverArtId);
+        }
+      }
+      final sorted = merged.values.toList()
+        ..sort((a, b) => b.playCount.compareTo(a.playCount));
+      topArtists = sorted.take(10).toList();
+      changed = true;
+    }
+
+    // --- Время/треки мозга ---
+    final brainTotals = _parseBrainTotals(wrapped, profile);
+    final bTracks = brainTotals['tracks'] ?? 0;
+    final bMinutes = brainTotals['minutes'] ?? 0;
+    if (bTracks > totalTracks) {
+      totalTracks = bTracks;
+      changed = true;
+    }
+    if (bMinutes > totalMinutes) {
+      totalMinutes = bMinutes;
+      changed = true;
+    }
+
+    if (changed) {
+      brainMerged = true;
+      _rebuildAchievements(
+        artistCount: topArtists.length,
+        nightPlays: 0,
+      );
     }
   }
 

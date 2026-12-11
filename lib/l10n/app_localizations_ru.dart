@@ -1970,4 +1970,51 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get thankYouFeedback => 'Спасибо за ваш отзыв!';
+
+  @override
+  String get sectionSourceMode => 'ИСТОЧНИК МУЗЫКИ';
+
+  @override
+  String get loginServerType => 'Тип сервера';
+
+  @override
+  String get loginLocalFolder => 'Локальная папка';
+
+  @override
+  String get loginLocalFolderHint =>
+      'Музыка играет прямо из папок на устройстве. Сервер не нужен.';
+
+  @override
+  String get loginYoutubeHint =>
+      'YouTube Music транслирует музыку напрямую из YouTube. Аккаунт не нужен — нажми «Подключиться».';
+
+  @override
+  String get sourceModeLocalTitle => 'Локальные файлы';
+
+  @override
+  String get sourceModeServerTitle => 'Сервер';
+
+  @override
+  String get sourceModeLocalHint => 'Музыка играет из папок на этом устройстве';
+
+  @override
+  String get sourceModeServerHint =>
+      'Музыка транслируется с сервера Subsonic/Navidrome';
+
+  @override
+  String get switchToServer => 'Подключиться к серверу';
+
+  @override
+  String get switchToLocalFiles => 'Перейти на локальные файлы';
+
+  @override
+  String get switchToServerHint =>
+      'Локальный режим будет выключен. Откроется экран входа, где нужно указать URL сервера, логин и пароль.';
+
+  @override
+  String get switchToLocalHint =>
+      'Подключение к серверу будет отключено. Приложение просканирует музыкальные папки на устройстве. Вернуться к серверу можно позже в Настройках → Сервер.';
+
+  @override
+  String get continueLabel => 'Продолжить';
 }

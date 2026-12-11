@@ -256,98 +256,63 @@ class _WavePainter extends CustomPainter {
 
   // ---- настроения (порты drawEmbers/drawWarp/drawSparkle/...) ----
 
-  /// Огненное кольцо ЗА шаром — порт FireRing с ПК: 9 языков пламени
-  /// по кругу, рваный венец, flicker + энергия. Рисуется ДО капли,
-  /// шар (blob) языки перекрывает. Мягкость — двойным проходом
-  /// (широкий слабый ореол + узкое ядро): острых «треугольников» нет,
-  /// а дорогого блюра/слоя на весь экран — тоже.
+  /// Огненное кольцо ЗА шаром: мягкие лепестки-эллипсы по кругу.
+  /// Раньше язык рисовался остроконечным Безье — на слабых экранах и при
+  /// быстром пульсе читался как «треугольники». Теперь форма гладкая
+  /// (овал + радиальный градиент), а дорогого blur по-прежнему нет.
   void _fireRing(Canvas canvas, double w, double h, Color accent) {
     final cx = w / 2, cy = h / 2;
     final r = math.min(w * 0.24, 230);
     const n = 9;
     final rot = t * 0.1;
-    final accentMid = accent.withValues(alpha: 0.6);
-    final accentSoft = accent.withValues(alpha: 0.4);
-    final core = Paint()
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-    final halo = Paint()
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-    // Языки короче и глубже под шаром, чем в первой версии: наружу
-    // выглядывают только кончики — как матовое стекло на ПК.
-    final alpha = 0.28 + _energy * 0.3;
+    final alpha = 0.30 + _energy * 0.30;
+    final paint = Paint()..isAntiAlias = true;
+    final halo = Paint()..isAntiAlias = true;
+
     for (var i = 0; i < n; i++) {
       final jit = _hash(i);
       final a = (i / n) * math.pi * 2 + rot + (jit - 0.5) * 0.22;
       final dx = math.cos(a), dy = math.sin(a);
       final px = -dy, py = dx;
       final flick =
-          0.5 + 0.5 * math.sin(t * 6 + i * 2.7 + math.sin(t * 2.6 + i * 1.2) * 1.5);
+          0.5 + 0.5 * math.sin(t * 5 + i * 2.7 + math.sin(t * 2.3 + i * 1.2) * 1.4);
       final baseR = r *
-          (0.52 +
-              0.12 * math.sin(2 * a + t * 0.5) +
-              0.08 * math.sin(3 * a - t * 0.34 + 1.2));
-      final len =
-          r * (0.14 + 0.22 * flick + _energy * 0.45) * (0.5 + jit * 1.0);
-      final tipU = baseR + len;
-      final bend = math.sin(t * 4 + i * 2.1) * (4 + _energy * 10);
-      final wH = (7 + _energy * 7 + flick * 4) * (0.8 + jit * 0.4);
-      Offset p(double u, double v) =>
-          Offset(cx + dx * u + px * v, cy + dy * u + py * v);
-      final b0 = p(baseR, -wH);
-      final b1 = p(baseR, wH);
-      final c1 = p(baseR + len * 0.35, -wH * 1.15);
-      final c2 = p(tipU - len * 0.3, -wH * 0.45 + bend);
-      final t0 = p(tipU, bend - wH * 0.08);
-      final tc = p(tipU + wH * 0.2, bend);
-      final t1 = p(tipU, bend + wH * 0.08);
-      final c3 = p(tipU - len * 0.3, wH * 0.45 + bend);
-      final c4 = p(baseR + len * 0.35, wH * 1.15);
-      final g0 = p(baseR, 0);
-      final g1 = p(tipU, bend);
-      final shader = LinearGradient(
-        begin: Alignment(
-            (g0.dx - cx) / r, (g0.dy - cy) / r),
-        end: Alignment(
-            (g1.dx - cx) / r, (g1.dy - cy) / r),
+          (0.56 +
+              0.10 * math.sin(2 * a + t * 0.5) +
+              0.07 * math.sin(3 * a - t * 0.34 + 1.2));
+      final len = r * (0.16 + 0.20 * flick + _energy * 0.34) * (0.7 + jit * 0.5);
+      final wH = (9 + _energy * 7 + flick * 4) * (0.85 + jit * 0.3);
+      final bend = math.sin(t * 3.4 + i * 2.1) * (3 + _energy * 7);
+      final u = baseR + len * 0.42;
+      final c = Offset(cx + dx * u + px * bend, cy + dy * u + py * bend);
+
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(a + math.pi / 2);
+
+      // Ореол: тот же овал, шире и тусклее — мягкая кромка без blur.
+      final haloRect = Rect.fromCenter(
+          center: Offset.zero, width: wH * 2.6, height: len * 2.1);
+      halo.shader = RadialGradient(colors: [
+        accent.withValues(alpha: alpha * 0.25),
+        accent.withValues(alpha: 0),
+      ]).createShader(haloRect);
+      canvas.drawOval(haloRect, halo);
+
+      final rect = Rect.fromCenter(
+          center: Offset.zero, width: wH * 2, height: len * 1.55);
+      paint.shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
         colors: [
-          accentMid.withValues(alpha: accentMid.a * alpha),
-          accentSoft.withValues(alpha: accentSoft.a * alpha),
-          const Color.fromRGBO(255, 120, 20, 0),
+          accent.withValues(alpha: alpha * 0.9),
+          accent.withValues(alpha: alpha * 0.45),
+          accent.withValues(alpha: 0),
         ],
         stops: const [0.0, 0.55, 1.0],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-      Path tongue(double spread) {
-        final s = 1 + spread;
-        // Масштабируем весь язык от центра капли: ореол шире и тусклее.
-        // Безье строим вручную через масштабированные точки.
-        final pp = Path()
-          ..moveTo(
-              cx + (b0.dx - cx) * s, cy + (b0.dy - cy) * s);
-        pp.cubicTo(
-            cx + (c1.dx - cx) * s, cy + (c1.dy - cy) * s,
-            cx + (c2.dx - cx) * s, cy + (c2.dy - cy) * s,
-            cx + (t0.dx - cx) * s, cy + (t0.dy - cy) * s);
-        pp.quadraticBezierTo(
-            cx + (tc.dx - cx) * s, cy + (tc.dy - cy) * s,
-            cx + (t1.dx - cx) * s, cy + (t1.dy - cy) * s);
-        pp.cubicTo(
-            cx + (c3.dx - cx) * s, cy + (c3.dy - cy) * s,
-            cx + (c4.dx - cx) * s, cy + (c4.dy - cy) * s,
-            cx + (b1.dx - cx) * s, cy + (b1.dy - cy) * s);
-        pp.close();
-        return pp;
-      }
-      // Ореол: шире, вдвое тусклее — сглаживает кромку ядра.
-      halo.shader = shader;
-      halo.colorFilter = const ColorFilter.mode(
-          Color.fromRGBO(255, 255, 255, 0.35), BlendMode.dstIn);
-      canvas.drawPath(tongue(0.35), halo);
-      halo.colorFilter = null;
-      // Ядро.
-      core.shader = shader;
-      canvas.drawPath(tongue(0.0), core);
+      ).createShader(rect);
+      canvas.drawOval(rect, paint);
+      canvas.restore();
     }
   }
 
@@ -598,6 +563,18 @@ class _WavePainter extends CustomPainter {
     _blob(canvas, Offset(g1x - r * 0.35, g1y - r * 0.3), r * 0.62 * s1 * breathe, c1);
     _blob(canvas, Offset(g1x + r * 0.45, g1y + r * 0.1), r * 0.72 * s2 * breathe, c2);
     _blob(canvas, Offset(g2x, g2y + r * 0.4), r * 0.66 * s3 * breathe, c3);
+
+    // Медленный «блик» поверх капли: один дешёвый радиальный градиент,
+    // без blur и без шейдера. Даёт живость на слабых устройствах.
+    final sheen = (t * 0.11) % (math.pi * 2);
+    _blob(
+      canvas,
+      Offset(cx + math.cos(sheen) * w * 0.15,
+          cy + math.sin(sheen * 0.8) * h * 0.10),
+      math.min(w, h) * 0.52,
+      Colors.white,
+      alpha: dark ? 0.045 : 0.075,
+    );
 
     // Настроение жанра поверх капли.
     switch (mood) {

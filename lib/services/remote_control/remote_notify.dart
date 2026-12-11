@@ -1,11 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../../main.dart' show navigatorKey;
-import '../../screens/remote_control_screen.dart';
+import '../notification_router.dart';
 import 'remote_device.dart';
 
 /// Системное уведомление «Найден KumaFlow в сети» (Android).
@@ -31,18 +29,7 @@ class RemoteFoundNotify {
           iOS: DarwinInitializationSettings(),
         ),
         onDidReceiveNotificationResponse: (resp) {
-          if (resp.payload == 'remote') {
-            try {
-              final ctx = navigatorKey.currentContext;
-              if (ctx != null) {
-                Navigator.push(
-                  ctx,
-                  MaterialPageRoute(
-                      builder: (_) => const RemoteControlScreen()),
-                );
-              }
-            } catch (_) {}
-          }
+          NotificationRouter.handlePayload(resp.payload);
         },
       );
       await _plugin

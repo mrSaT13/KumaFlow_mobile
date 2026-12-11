@@ -327,6 +327,65 @@ class _HomeScreenState extends State<HomeScreen> {
   bool get _isDesktop =>
       Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
+  /// Компактный индикатор «нет сервера / локальный режим» рядом с колокольчиком.
+  /// Раньше это была отдельная пилюля над шапкой, съедавшая строку по высоте.
+  Widget _buildHeaderStatusAction() {
+    final l10n = AppLocalizations.of(context)!;
+    final isLocal =
+        context.select<AuthProvider, bool>((a) => a.isLocalOnlyMode);
+    final isAuthOffline = context.select<AuthProvider, bool>(
+        (a) => a.state == AuthState.offlineMode);
+    final isServiceOffline =
+        context.select<OfflineService, bool>((s) => s.isOfflineMode);
+    final show = isLocal || isAuthOffline || isServiceOffline;
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.centerRight,
+      child: show
+          ? SizedBox(
+              width: 40,
+              height: 40,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints.tightFor(width: 40, height: 40),
+                tooltip:
+                    isLocal ? l10n.localFilesModeBanner : l10n.offlineModeBanner,
+                onPressed: () {
+                  if (isLocal) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(l10n.localFilesModeBanner),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                    return;
+                  }
+                  final auth = context.read<AuthProvider>();
+                  final lib = context.read<LibraryProvider>();
+                  unawaited(() async {
+                    try {
+                      await auth.retryConnection();
+                    } catch (_) {}
+                    try {
+                      lib.setServerOfflineMode(OfflineService().isOfflineMode);
+                      await lib.refreshOnline();
+                    } catch (_) {}
+                  }());
+                },
+                icon: Icon(
+                  isLocal ? CupertinoIcons.folder_fill : CupertinoIcons.wifi_slash,
+                  size: 20,
+                  color: isLocal ? Colors.indigo : Colors.orange,
+                ),
+              ),
+            )
+          : const SizedBox(width: 0, height: 40),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -414,7 +473,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         child: FlexibleSpaceBar(
                           titlePadding:
-                              EdgeInsets.only(left: hPad, bottom: 8, right: 56),
+                              EdgeInsets.only(left: hPad, bottom: 8, right: 96),
                           title: Text(
                             _getGreeting(),
                             style: TextStyle(
@@ -446,6 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   actions: [
                     if (isDesktop) const SizedBox(width: 8),
+                    _buildHeaderStatusAction(),
                     ArrivalsBell(
                         iconColor: isDark ? Colors.white : Colors.black),
                     IconButton(
@@ -3796,11 +3856,17 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
         ac = (ac ?? 0.5) + 0.2;
         break;
       case 'workout':
-      case 'party':
         e = (e ?? 0.75) + 0.1;
         v = v ?? 0.7;
         d = (d ?? 0.75) + 0.1;
         ac = ac ?? 0.2;
+        break;
+      case 'party':
+        // Вечеринка: высокий dance/valence, а не только «как тренировка».
+        e = e ?? 0.8;
+        v = v ?? 0.8;
+        d = d ?? 0.85;
+        ac = ac ?? 0.1;
         break;
       case 'rest':
       case 'sleep':
@@ -4016,13 +4082,27 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
                   m.contains('focus');
               break;
             case 'workout':
-            case 'party':
               okAct = m.contains('energetic') ||
                   g.contains('dance') ||
                   g.contains('electronic') ||
                   g.contains('rock') ||
                   g.contains('hip') ||
                   m.contains('excited');
+              break;
+            case 'party':
+              // Party — танцевальное, а не «энергичный рок». Rock из party
+              // убран: на сервере теперь жёсткий dance_min, локальный
+              // fallback должен вести себя так же.
+              okAct = m.contains('energetic') ||
+                  m.contains('excited') ||
+                  g.contains('dance') ||
+                  g.contains('electronic') ||
+                  g.contains('pop') ||
+                  g.contains('hip') ||
+                  g.contains('disco') ||
+                  g.contains('funk') ||
+                  g.contains('house') ||
+                  vibe.analyzeTrack(s).danceability >= 0.5;
               break;
             case 'rest':
             case 'sleep':

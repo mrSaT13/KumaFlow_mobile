@@ -63,6 +63,8 @@ class _SonarScreenState extends State<SonarScreen>
   static const int _recordSeconds = 10;
   _SonarMatch? _match;
   String? _error;
+  String? _info;
+  bool _enrolling = false;
 
   @override
   void initState() {
@@ -150,6 +152,37 @@ class _SonarScreenState extends State<SonarScreen>
     }
   }
 
+  Future<void> _runEnroll() async {
+    if (_enrolling) return;
+    final bridge =
+        Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    final client = bridge.client;
+    if (client == null) {
+      setState(() => _error = 'KumaFlow Brain выключен');
+      return;
+    }
+    setState(() {
+      _enrolling = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await client.sonarEnroll().timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      setState(() => _info =
+          'Сканирование отпечатков запущено в мозге. Это может занять время — '
+          'проверь покрытие чуть позже.');
+      Future.delayed(const Duration(seconds: 4), () {
+        if (mounted) _checkStatus();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = _friendlySonarError(e));
+    } finally {
+      if (mounted) setState(() => _enrolling = false);
+    }
+  }
+
   /// Человекочитаемая ошибка сонара вместо сырого
   /// `KumaFlowBrainException(404): Not Found`.
   /// Сервер: _ensure_enabled кидает 403 при выключенном тумблере
@@ -179,6 +212,7 @@ class _SonarScreenState extends State<SonarScreen>
     }
     setState(() {
       _error = null;
+      _info = null;
       _match = null;
     });
     // 1) Разрешение на микрофон.
@@ -275,10 +309,28 @@ class _SonarScreenState extends State<SonarScreen>
       final m = res['match'];
       if (m is! Map) {
         if (!mounted) return;
+        final qh = res['query_hashes'] is num
+            ? (res['query_hashes'] as num).toInt()
+            : int.tryParse('${res['query_hashes'] ?? ''}') ?? 0;
+        final serverNote = '${res['note'] ?? ''}'.trim();
+        String msg;
+        if (serverNote.isNotEmpty) {
+          msg = serverNote;
+        } else if (qh == 0) {
+          msg = 'Не нашёл устойчивых звуков. Поднеси телефон ближе к колонке '
+              'и сделай громче.';
+        } else if ((_coverageNote ?? '').isNotEmpty) {
+          msg = 'В библиотеке ещё нет отпечатков треков — сонару не с чем '
+              'сравнивать. Запусти сканирование отпечатков.';
+        } else {
+          msg = 'Трек не узнан (совпадений: $qh). Попробуй ближе к источнику '
+              'звука или выбери момент без речи.';
+        }
         setState(() {
           _phase = _SonarPhase.done;
           _match = null;
           _error = null;
+          _info = msg;
         });
         return;
       }
@@ -322,6 +374,7 @@ class _SonarScreenState extends State<SonarScreen>
       setState(() {
         _phase = _SonarPhase.done;
         _error = null;
+        _info = null;
         _match = _SonarMatch(
           title: title.isNotEmpty ? title : 'Без названия',
           artist: artist,
@@ -413,6 +466,32 @@ class _SonarScreenState extends State<SonarScreen>
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                               color: Colors.orangeAccent, fontSize: 13)),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _enrolling ? null : _runEnroll,
+                        icon: _enrolling
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.graphic_eq_rounded,
+                                size: 18),
+                        label: Text(_enrolling
+                            ? 'Запускаю…'
+                            : 'Снять отпечатки библиотеки'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                        ),
+                      ),
+                    ],
+                    if (_info != null) ...[
+                      const SizedBox(height: 12),
+                      Text(_info!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.orangeAccent, fontSize: 13)),
                     ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),
@@ -461,8 +540,11 @@ class _SonarScreenState extends State<SonarScreen>
           ],
         );
       case _SonarPhase.done:
-        return const Text('Нажми ещё раз, чтобы узнать другой трек',
-            style: TextStyle(fontSize: 13, color: Colors.white54));
+        return Text(
+            _match != null
+                ? 'Трек узнан'
+                : 'Не узнал — можно попробовать ещё раз',
+            style: const TextStyle(fontSize: 13, color: Colors.white54));
       default:
         return const Text(
             'Нажми и поднеси телефон к звуку\n(~10 секунд)',
@@ -483,7 +565,9 @@ class _SonarScreenState extends State<SonarScreen>
     return GestureDetector(
       onTap: listening
           ? _cancelRecording
-          : (_sonarEnabled && !busy ? _startListening : null),
+          : (_sonarEnabled && !busy && _coverageNote == null
+              ? _startListening
+              : null),
       child: AnimatedBuilder(
         animation: _pulse,
         builder: (ctx, _) {

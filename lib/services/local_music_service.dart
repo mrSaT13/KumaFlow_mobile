@@ -57,6 +57,7 @@ class LocalMusicService extends ChangeNotifier {
   List<Album> get albums => List.unmodifiable(_albums);
   List<Artist> get artists => List.unmodifiable(_artists);
   bool get isScanning => _isScanning;
+  bool get isInitialized => _isInitialized;
   double get scanProgress => _scanProgress;
   String get scanStatus => _scanStatus;
   int get songCount => _songs.length;

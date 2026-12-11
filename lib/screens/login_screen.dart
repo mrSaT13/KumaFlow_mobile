@@ -626,7 +626,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Play music directly from a local folder on your device. No server required.',
+                              AppLocalizations.of(context)!.loginLocalFolderHint,
                               style: TextStyle(
                                 fontSize: 13,
                                 color: Theme.of(context).brightness == Brightness.dark
@@ -660,7 +660,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'YouTube Music streams music directly from YouTube. No account required — tap Connect to start.',
+                              AppLocalizations.of(context)!.loginYoutubeHint,
                               style: TextStyle(
                                 fontSize: 13,
                                 color: Theme.of(context).brightness == Brightness.dark
@@ -1191,7 +1191,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             )
                           : Text(
-                              _loginError != null ? 'Повторить' : 'Connect',
+                              _loginError != null
+                                  ? AppLocalizations.of(context)!.retry
+                                  : AppLocalizations.of(context)!.connect,
                               style: const TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w600,
@@ -1201,7 +1203,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   if (isLoading) ...[
                     const SizedBox(height: 12),
-                    TextButton.icon(onPressed: _cancelLogin, icon: const Icon(CupertinoIcons.clear_circled, size: 18), label: const Text('Отмена')),
+                    TextButton.icon(onPressed: _cancelLogin, icon: const Icon(CupertinoIcons.clear_circled, size: 18), label: Text(AppLocalizations.of(context)!.cancel)),
                   ],
 
                   const SizedBox(height: 24),
@@ -1212,7 +1214,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Text(
-                          'OR',
+                          AppLocalizations.of(context)!.or,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText,
                           ),
@@ -1242,7 +1244,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             )
                           : const Icon(CupertinoIcons.folder),
                       label: Text(
-                        _isScanning ? _scanStatus : 'Use Local Files',
+                        _isScanning ? _scanStatus : AppLocalizations.of(context)!.useLocalFiles,
                         style: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
@@ -1410,7 +1412,7 @@ class _ServerFamilyToggle extends StatelessWidget {
         activeColor: const Color(0xFF6366F1),
       ),
       (
-        label: 'Local Folder',
+        label: AppLocalizations.of(context)!.loginLocalFolder,
         family: 'local',
         icon: CupertinoIcons.folder_fill,
         activeColor: AppTheme.appleMusicRed,
@@ -1421,7 +1423,7 @@ class _ServerFamilyToggle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Server Type',
+          AppLocalizations.of(context)!.loginServerType,
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w500,

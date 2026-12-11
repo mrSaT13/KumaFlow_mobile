@@ -44,12 +44,20 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _loadSavedConfig() async {
     final config = await _storageService.getServerConfig();
     if (config != null && config.isValid) {
-      _config = config;
+      final isLocalConfig = config.serverType == 'local' ||
+          config.serverFamily == 'local';
+      // Миграция старого конфига чипа Local Folder: serverType не писался.
+      _config = isLocalConfig && config.serverType != 'local'
+          ? config.copyWith(serverType: 'local', serverUrl: 'local')
+          : config;
+      if (_config != config) {
+        await _storageService.saveServerConfig(_config!);
+      }
 
-      if (config.serverType == 'local') {
+      if (isLocalConfig) {
         OfflineService(
-          baseUrl: config.serverUrl,
-          subsonicUser: config.username,
+          baseUrl: _config!.serverUrl,
+          subsonicUser: _config!.username,
           onOnlineRestored: retryConnection,
         ).setOfflineMode(true);
         _state = AuthState.offlineMode;
@@ -57,7 +65,7 @@ class AuthProvider extends ChangeNotifier {
         return;
       }
 
-      await _subsonicService.configure(config);
+      await _subsonicService.configure(_config!);
       await _verifyConnection();
     } else {
       _state = AuthState.unauthenticated;
@@ -426,12 +434,14 @@ class AuthProvider extends ChangeNotifier {
       serverUrl = 'https://music.youtube.com';
     }
 
-    // Local folder: skip server validation
+    // Local folder: skip server validation. serverType обязателен, иначе
+    // MainScreen считает режим серверным и долбит несуществующий local://host.
     if (serverFamily == 'local') {
       final config = ServerConfig(
-        serverUrl: 'local://localhost',
+        serverUrl: 'local',
         username: 'local',
         password: '',
+        serverType: 'local',
         serverFamily: 'local',
       );
       _config = config;
@@ -637,6 +647,20 @@ class AuthProvider extends ChangeNotifier {
   }
 
   bool get isLocalOnlyMode => _config?.serverType == 'local';
+
+  /// Выход из локального режима без стирания кэшей/настроек мозга:
+  /// только сбрасываем серверный конфиг и уходим на экран логина.
+  Future<void> switchToServer() async {
+    _config = null;
+    _state = AuthState.unauthenticated;
+    try {
+      await _storageService.clearServerConfig();
+    } catch (_) {}
+    try {
+      _subsonicService.cancelPendingRequests();
+    } catch (_) {}
+    notifyListeners();
+  }
 
   void cancelAuth() {
     _loginGeneration++;

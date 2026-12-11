@@ -22,12 +22,17 @@ extension PlayerSources on PlayerProvider {
     // Podcast: сначала проверяем локальный кэш для офлайна
     if (_isPodcastSong(song)) {
       final cleanId = song.id.replaceFirst('podcast:', '');
-      final podPath = _offlineService.getPodcastLocalPath(cleanId) ?? _offlineService.getPodcastLocalPath(song.id) ?? _offlineService.getLocalPath(cleanId) ?? _offlineService.getLocalPath(song.id);
+      final podPath = _offlineService.getPodcastLocalPath(cleanId,
+              audioUrl: song.path) ??
+          _offlineService.getPodcastLocalPath(song.id, audioUrl: song.path) ??
+          _offlineService.getLocalPath(cleanId) ??
+          _offlineService.getLocalPath(song.id);
       if (podPath != null) {
         return AudioSource.uri(Uri.file(podPath), tag: song.id);
       }
       // Также пробуем по id эпизода без префикса
-      final altPath = _offlineService.getPodcastLocalPath(song.id);
+      final altPath = _offlineService.getPodcastLocalPath(song.id,
+          audioUrl: song.path);
       if (altPath != null) return AudioSource.uri(Uri.file(altPath), tag: song.id);
       if (song.path != null && (song.path!.startsWith('http://') || song.path!.startsWith('https://'))) {
         return AudioSource.uri(Uri.parse(song.path!), tag: song.id);

@@ -918,26 +918,63 @@ class OfflineService extends ChangeNotifier {
   // ── Podcast cache helpers ──────────────────────────────────────────────
   Directory get _podcastCacheDir => Directory('${_cacheDirectory!.path}/podcast_cache');
 
+  File get _podcastIndexFile => File('${_podcastCacheDir.path}/_index.json');
+
+  /// audioUrl / episodeId -> имя файла. Нужен, чтобы скачанный эпизод
+  /// находился даже если RSS перегенерировал id.
+  Map<String, String> _readPodcastIndexSync() {
+    try {
+      final f = _podcastIndexFile;
+      if (!f.existsSync()) return {};
+      final raw = jsonDecode(f.readAsStringSync());
+      if (raw is! Map) return {};
+      return raw.map((k, v) => MapEntry('$k', '$v'));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _writePodcastIndex(Map<String, String> index) async {
+    try {
+      await _ensurePodcastCacheDir();
+      await _podcastIndexFile.writeAsString(jsonEncode(index));
+    } catch (_) {}
+  }
+
+  String? _podcastPathFromIndex(String? key) {
+    if (key == null || key.isEmpty) return null;
+    final name = _readPodcastIndexSync()[key];
+    if (name == null || name.isEmpty) return null;
+    final f = File('${_podcastCacheDir.path}/$name');
+    return f.existsSync() ? f.path : null;
+  }
+
   Future<void> _ensurePodcastCacheDir() async {
     if (_cacheDirectory == null) await _setupCacheDirectory();
     if (!await _podcastCacheDir.exists()) await _podcastCacheDir.create(recursive: true);
   }
 
-  bool isPodcastEpisodeDownloaded(String episodeId) {
+  bool isPodcastEpisodeDownloaded(String episodeId, {String? audioUrl}) {
     if (_cacheDirectory == null) return false;
-    for (final ext in ['mp3', 'ogg', 'm4a', 'mp4', 'opus', 'aac', 'wav']) {
+    for (final ext in ['mp3', 'ogg', 'm4a', 'mp4', 'opus', 'aac', 'wav', 'flac']) {
       final f = File('${_podcastCacheDir.path}/$episodeId.$ext');
       if (f.existsSync()) return true;
     }
+    if (_podcastPathFromIndex(audioUrl) != null) return true;
+    if (_podcastPathFromIndex(episodeId) != null) return true;
     return _downloadedTrackIds.contains(episodeId);
   }
 
-  String? getPodcastLocalPath(String episodeId) {
+  String? getPodcastLocalPath(String episodeId, {String? audioUrl}) {
     if (_cacheDirectory == null) return null;
-    for (final ext in ['mp3', 'ogg', 'm4a', 'mp4', 'opus', 'aac', 'wav']) {
+    for (final ext in ['mp3', 'ogg', 'm4a', 'mp4', 'opus', 'aac', 'wav', 'flac']) {
       final f = File('${_podcastCacheDir.path}/$episodeId.$ext');
       if (f.existsSync()) return f.path;
     }
+    final byUrl = _podcastPathFromIndex(audioUrl);
+    if (byUrl != null) return byUrl;
+    final byId = _podcastPathFromIndex(episodeId);
+    if (byId != null) return byId;
     return getLocalPath(episodeId);
   }
 
@@ -973,6 +1010,12 @@ class OfflineService extends ChangeNotifier {
       await sink.flush(); await sink.close(); client.close(force:true);
       _downloadProgress[episodeId] = _downloadProgress[episodeId]!.copyWith(progress: 1, isComplete: true);
       _downloadedTrackIds.add(episodeId);
+      // Индекс: id эпизода и audioUrl -> файл. Переживает смену id в RSS.
+      final fileName = file.uri.pathSegments.last;
+      final index = _readPodcastIndexSync();
+      index[episodeId] = fileName;
+      index[audioUrl] = fileName;
+      await _writePodcastIndex(index);
       notifyListeners();
       return true;
     } catch (e) {
@@ -985,10 +1028,14 @@ class OfflineService extends ChangeNotifier {
 
   Future<void> deletePodcastEpisode(String episodeId) async {
     if (_cacheDirectory == null) await _setupCacheDirectory();
-    for (final ext in ["mp3","ogg","m4a","mp4","opus","aac","wav"]) {
+    for (final ext in ["mp3","ogg","m4a","mp4","opus","aac","wav","flac"]) {
       final f = File("${_podcastCacheDir.path}/$episodeId.$ext");
       if (await f.exists()) await f.delete();
     }
+    final index = _readPodcastIndexSync();
+    index.remove(episodeId);
+    index.removeWhere((_, name) => name.startsWith('$episodeId.'));
+    await _writePodcastIndex(index);
     _downloadedTrackIds.remove(episodeId);
     _downloadProgress.remove(episodeId);
     notifyListeners();
@@ -998,7 +1045,10 @@ class OfflineService extends ChangeNotifier {
     if (_cacheDirectory == null) await _setupCacheDirectory();
     if (!await _podcastCacheDir.exists()) return [];
     final files = await _podcastCacheDir.list().where((e) => e is File).cast<File>().toList();
-    return files.map((f) => {'id': f.uri.pathSegments.last.split('.').first, 'path': f.path}).toList();
+    return files
+        .where((f) => !f.uri.pathSegments.last.startsWith('_'))
+        .map((f) => {'id': f.uri.pathSegments.last.split('.').first, 'path': f.path})
+        .toList();
   }
 
   Future<List<Map<String, dynamic>>> getDownloadedBooks() async {

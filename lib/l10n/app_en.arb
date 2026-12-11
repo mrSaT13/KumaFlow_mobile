@@ -2089,5 +2089,19 @@
   "rateExperience": "How would you rate your experience?",
   "@rateExperience": { "description": "Prompt shown in the rating dialog" },
   "thankYouFeedback": "Thank you for your feedback!",
-  "@thankYouFeedback": { "description": "Snackbar shown after submitting feedback" }
+  "@thankYouFeedback": { "description": "Snackbar shown after submitting feedback" },
+  "sectionSourceMode": "MUSIC SOURCE",
+  "loginServerType": "Server type",
+  "loginLocalFolder": "Local folder",
+  "loginLocalFolderHint": "Play music directly from folders on your device. No server required.",
+  "loginYoutubeHint": "YouTube Music streams music directly from YouTube. No account required — tap Connect to start.",
+  "sourceModeLocalTitle": "Local files",
+  "sourceModeServerTitle": "Server",
+  "sourceModeLocalHint": "Music is played from folders on this device",
+  "sourceModeServerHint": "Music is streamed from your Subsonic/Navidrome server",
+  "switchToServer": "Connect to server",
+  "switchToLocalFiles": "Switch to local files",
+  "switchToServerHint": "Local mode will be turned off. You will return to the login screen to enter the server URL and credentials.",
+  "switchToLocalHint": "The server connection will be disabled. The app will scan music folders on this device. You can switch back later in Settings → Server.",
+  "continueLabel": "Continue"
 }

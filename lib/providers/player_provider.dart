@@ -1696,7 +1696,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           final String playUrl;
           if (_isPodcastSong(song)) {
             final cleanId = song.id.replaceFirst('podcast:', '');
-            final podPath = _offlineService.getPodcastLocalPath(cleanId) ?? _offlineService.getPodcastLocalPath(song.id);
+            final podPath = _offlineService.getPodcastLocalPath(cleanId,
+                    audioUrl: song.path) ??
+                _offlineService.getPodcastLocalPath(song.id,
+                    audioUrl: song.path);
             if (podPath != null) {
               playUrl = Uri.file(podPath).toString();
             } else if (song.path != null && (song.path!.startsWith('http://') || song.path!.startsWith('https://'))) {
@@ -1756,7 +1759,12 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           final String playUrl;
           if (_isPodcastSong(song)) {
             final cleanId = song.id.replaceFirst('podcast:', '');
-            final podPath = _offlineService.getPodcastLocalPath(cleanId) ?? _offlineService.getPodcastLocalPath(song.id) ?? _offlineService.getLocalPath(cleanId) ?? _offlineService.getLocalPath(song.id);
+            final podPath = _offlineService.getPodcastLocalPath(cleanId,
+                    audioUrl: song.path) ??
+                _offlineService.getPodcastLocalPath(song.id,
+                    audioUrl: song.path) ??
+                _offlineService.getLocalPath(cleanId) ??
+                _offlineService.getLocalPath(song.id);
             if (podPath != null) {
               playUrl = Uri.file(podPath).toString();
             } else if (song.path != null && (song.path!.startsWith('http://') || song.path!.startsWith('https://'))) {
@@ -1787,8 +1795,13 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           // server transcodes and doesn't support HTTP range requests (#170).
           // Подкасты с локальным файлом тоже идут напрямую через setUrl.
           final isPodcastCached = _isPodcastSong(song) &&
-              (_offlineService.getPodcastLocalPath(song.id.replaceFirst('podcast:', '')) != null ||
-                  _offlineService.getPodcastLocalPath(song.id) != null);
+              (_offlineService.getPodcastLocalPath(
+                          song.id.replaceFirst('podcast:', ''),
+                          audioUrl: song.path) !=
+                      null ||
+                  _offlineService.getPodcastLocalPath(song.id,
+                          audioUrl: song.path) !=
+                      null);
           if (song.isLocal == true ||
               isPodcastCached ||
               _offlineService.getLocalPath(song.queueKey) != null ||

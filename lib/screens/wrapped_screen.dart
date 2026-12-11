@@ -2,12 +2,11 @@ import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../widgets/app_gradient_background.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/models.dart';
 import '../providers/library_provider.dart';
 import '../services/subsonic_service.dart';
-import '../services/theme_service.dart';
+import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
 
 class WrappedEntry {
   final String artist;
@@ -42,6 +41,17 @@ class WrappedYearStats {
   final int totalPlayCount;
   final String mostActiveDay;
   final String mostActiveMonth;
+  final int minutes;
+  final int activeDays;
+  final int peakHour;
+  final int discoveries;
+  final List<MapEntry<String, int>> topMonths;
+  final int newLikes;
+  final int skips;
+  final int replays;
+  final int completes;
+  final String story;
+  final bool fromBrain;
 
   const WrappedYearStats({
     required this.year,
@@ -53,25 +63,44 @@ class WrappedYearStats {
     required this.totalPlayCount,
     required this.mostActiveDay,
     required this.mostActiveMonth,
+    this.minutes = 0,
+    this.activeDays = 0,
+    this.peakHour = -1,
+    this.discoveries = 0,
+    this.topMonths = const [],
+    this.newLikes = 0,
+    this.skips = 0,
+    this.replays = 0,
+    this.completes = 0,
+    this.story = '',
+    this.fromBrain = false,
   });
 
+  int get displayMinutes =>
+      minutes > 0 ? minutes : totalListeningSeconds ~/ 60;
+
   String get formattedListeningTime {
-    final hours = totalListeningSeconds ~/ 3600;
-    final minutes = (totalListeningSeconds % 3600) ~/ 60;
-    if (hours > 0) return '$hours h $minutes min';
-    return '$minutes min';
+    final totalMinutes = displayMinutes;
+    final hours = totalMinutes ~/ 60;
+    final rest = totalMinutes % 60;
+    if (hours > 0) return '$hours h $rest min';
+    return '$rest min';
   }
 
   String get formattedListeningTimeDays {
-    final days = totalListeningSeconds ~/ 86400;
-    final hours = (totalListeningSeconds % 86400) ~/ 3600;
+    final totalMinutes = displayMinutes;
+    final days = totalMinutes ~/ (60 * 24);
+    final hours = (totalMinutes % (60 * 24)) ~/ 60;
     if (days > 0) return '$days d $hours h';
     return '$hours h';
   }
 }
 
 class WrappedScreen extends StatefulWidget {
-  const WrappedScreen({super.key});
+  /// Год итогов. Приходит из уведомления/кнопки; null = текущий.
+  final int? year;
+
+  const WrappedScreen({super.key, this.year});
 
   @override
   State<WrappedScreen> createState() => _WrappedScreenState();
@@ -81,10 +110,13 @@ class _WrappedScreenState extends State<WrappedScreen> {
   bool _isLoading = true;
   WrappedYearStats? _stats;
   int _currentPage = 0;
+  late final int _year = widget.year ?? DateTime.now().year;
+  String _serverStatus = '';
+  bool _serverDraft = false;
+  bool _generating = false;
   final PageController _pageController = PageController();
   Color _dominantColor = const Color(0xFF1DB954);
   final Map<String, Color> _artistColors = {};
-  final Random _random = Random();
 
   @override
   void initState() {
@@ -100,15 +132,56 @@ class _WrappedScreenState extends State<WrappedScreen> {
 
   Future<void> _loadStats() async {
     setState(() => _isLoading = true);
+
+    final library = context.read<LibraryProvider>();
+    final subsonic = context.read<SubsonicService>();
+    final bridge = context.read<KumaFlowBrainBridge>();
+
+    // Сначала — итоги из мозга (реальные прослушивания + комментарий LLM).
+    WrappedYearStats? brainStats;
     try {
-      final library = context.read<LibraryProvider>();
+      var client = bridge.client;
+      // На холодном старте настройки мозга могут ещё грузиться.
+      // Если мозг уже загружен и выключен — не ждём зря.
+      final mayBecomeActive =
+          !bridge.settings.loaded || bridge.settings.isActive;
+      for (var i = 0; mayBecomeActive && i < 3 && client == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        if (!mounted) return;
+        client = bridge.client;
+      }
+      if (client != null) {
+        final data = await client
+            .getYearSummary(
+              year: _year,
+              userId: bridge.settings.userId,
+            )
+            .timeout(const Duration(seconds: 12));
+        _serverStatus = '${data['status'] ?? ''}';
+        _serverDraft = data['draft'] == true;
+        brainStats = _statsFromBrain(data);
+      }
+    } catch (e) {
+      debugPrint('[Wrapped] Brain year summary failed: $e');
+    }
+
+    if (brainStats != null && brainStats.totalPlayCount > 0) {
+      if (!mounted) return;
+      setState(() {
+        _stats = brainStats;
+        _isLoading = false;
+      });
+      return;
+    }
+
+    // Фолбэк: локальная библиотека (если мозг выключен или данных нет).
+    try {
       final allSongs = library.randomSongs;
-      final subsonic = context.read<SubsonicService>();
 
       if (allSongs.isEmpty) {
         setState(() {
           _isLoading = false;
-          _stats = _emptyStats(DateTime.now().year);
+          _stats = _emptyStats(_year);
         });
         return;
       }
@@ -121,9 +194,159 @@ class _WrappedScreenState extends State<WrappedScreen> {
       }
     } catch (e) {
       debugPrint('[Wrapped] Error loading stats: $e');
-      _stats = _emptyStats(DateTime.now().year);
+      _stats = _emptyStats(_year);
     }
     if (mounted) setState(() => _isLoading = false);
+  }
+
+  /// Разбирает ответ `/api/me/year` в обоих форматах:
+  /// сохранённая запись `{numbers: {...}, story: ...}` и плоский fallback.
+  WrappedYearStats? _statsFromBrain(Map<String, dynamic> data) {
+    final rawNumbers = data['numbers'];
+    final n = rawNumbers is Map
+        ? Map<String, dynamic>.from(rawNumbers)
+        : data;
+
+    final artistsRaw = (n['top_artists'] as List?) ?? const [];
+    final tracksRaw = (n['top_tracks'] as List?) ?? const [];
+    final genresRaw = (n['top_genres'] as List?) ?? const [];
+    final monthsRaw = (n['top_months'] as List?) ?? const [];
+
+    final topArtists = <WrappedEntry>[];
+    for (final raw in artistsRaw) {
+      if (raw is! Map) continue;
+      final name = '${raw['name'] ?? raw['artist_name'] ?? ''}'.trim();
+      if (name.isEmpty) continue;
+      topArtists.add(WrappedEntry(
+        artist: name,
+        playCount: _asInt(raw['plays']),
+      ));
+    }
+
+    final topTracks = <WrappedTrack>[];
+    for (final raw in tracksRaw) {
+      if (raw is! Map) continue;
+      final title = '${raw['title'] ?? raw['name'] ?? ''}'.trim();
+      if (title.isEmpty) continue;
+      final id = '${raw['track_id'] ?? raw['id'] ?? ''}';
+      topTracks.add(WrappedTrack(
+        Song(
+          id: id.isEmpty ? title : id,
+          title: title,
+          artist: '${raw['artist_name'] ?? raw['artist'] ?? ''}',
+        ),
+        _asInt(raw['plays']),
+      ));
+    }
+
+    final topGenres = <MapEntry<String, int>>[];
+    for (final raw in genresRaw) {
+      if (raw is! Map) continue;
+      final name = '${raw['name'] ?? ''}'.trim();
+      if (name.isEmpty) continue;
+      topGenres.add(MapEntry(name, _asInt(raw['plays'])));
+    }
+
+    final monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    final topMonths = <MapEntry<String, int>>[];
+    for (final raw in monthsRaw) {
+      if (raw is! Map) continue;
+      final m = _asInt(raw['month']);
+      if (m < 1 || m > 12) continue;
+      topMonths.add(MapEntry(monthNames[m - 1], _asInt(raw['plays'])));
+    }
+
+    final plays = _asInt(n['plays']);
+    final minutes = _asInt(n['minutes']);
+    final story = '${data['story'] ?? ''}'.trim();
+
+    return WrappedYearStats(
+      year: _asInt(data['year']) == 0 ? _year : _asInt(data['year']),
+      topArtists: topArtists.take(5).toList(),
+      topTracks: topTracks.take(10).toList(),
+      topGenres: topGenres.take(5).toList(),
+      totalListeningSeconds: minutes * 60,
+      uniqueTrackCount: _asInt(n['unique_tracks']),
+      totalPlayCount: plays,
+      mostActiveDay: _weekdayLabel(n['weekday']),
+      mostActiveMonth: topMonths.isNotEmpty
+          ? topMonths.first.key
+          : _monthLabel(n['month']),
+      minutes: minutes,
+      activeDays: _asInt(n['active_days']),
+      peakHour: n.containsKey('peak_hour') ? _asInt(n['peak_hour']) : -1,
+      discoveries: _asInt(n['discoveries']),
+      topMonths: topMonths,
+      newLikes: _asInt(n['new_likes']),
+      skips: _asInt(n['skips']),
+      replays: _asInt(n['replays']),
+      completes: _asInt(n['completes']),
+      story: story,
+      fromBrain: true,
+    );
+  }
+
+  int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.round();
+    return int.tryParse('${value ?? ''}') ?? 0;
+  }
+
+  String _weekdayLabel(dynamic raw) {
+    final i = _asInt(raw);
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    if (i < 0 || i > 6) return 'N/A';
+    return names[i];
+  }
+
+  String _monthLabel(dynamic raw) {
+    final i = _asInt(raw);
+    const names = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    if (i < 1 || i > 12) return 'N/A';
+    return names[i - 1];
+  }
+
+  Future<void> _generateStory() async {
+    if (_generating) return;
+    final bridge = context.read<KumaFlowBrainBridge>();
+    final client = bridge.client;
+    if (client == null) return;
+    setState(() => _generating = true);
+    try {
+      final data = await client
+          .generateYearSummary(
+            year: _year,
+            userId: bridge.settings.userId,
+            force: true,
+          )
+          .timeout(const Duration(seconds: 40));
+      if (!mounted) return;
+      final stats = _statsFromBrain(data);
+      if (stats != null) {
+        setState(() {
+          _stats = stats;
+          _serverStatus = '${data['status'] ?? ''}';
+          _serverDraft = data['draft'] == true;
+        });
+      }
+    } catch (e) {
+      debugPrint('[Wrapped] generate failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Не удалось получить комментарий. Попробуй позже.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _generating = false);
+    }
   }
 
   WrappedYearStats _emptyStats(int year) {
@@ -141,8 +364,7 @@ class _WrappedScreenState extends State<WrappedScreen> {
   }
 
   WrappedYearStats _computeStats(List<Song> songs, SubsonicService subsonic) {
-    final now = DateTime.now();
-    final year = now.year;
+    final year = _year;
     final yearSongs = songs;
 
     // Top artists
@@ -261,6 +483,8 @@ class _WrappedScreenState extends State<WrappedScreen> {
       totalPlayCount: yearSongs.length,
       mostActiveDay: mostActiveDay,
       mostActiveMonth: mostActiveMonth,
+      minutes: totalListening ~/ 60,
+      activeDays: monthCounts.length,
     );
   }
 
@@ -361,37 +585,52 @@ class _WrappedScreenState extends State<WrappedScreen> {
   }
 
   Widget _buildEmptyState() {
+    final preparing = _serverStatus.isNotEmpty || _serverDraft;
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.music_off_rounded,
-              size: 64, color: Colors.white.withAlpha(60)),
-          const SizedBox(height: 16),
-          Text(
-            'No listening data yet',
-            style: TextStyle(
-              color: Colors.white.withAlpha(180),
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              preparing
+                  ? Icons.hourglass_top_rounded
+                  : Icons.music_off_rounded,
+              size: 64,
+              color: Colors.white.withAlpha(60),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Start listening to see your Wrapped!',
-            style: TextStyle(
-              color: Colors.white.withAlpha(100),
-              fontSize: 14,
+            const SizedBox(height: 16),
+            Text(
+              preparing ? 'Итоги года ещё готовятся' : 'Пока нет прослушиваний',
+              style: TextStyle(
+                color: Colors.white.withAlpha(180),
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
             ),
-          ),
-          const SizedBox(height: 24),
-          TextButton.icon(
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.arrow_back_rounded),
-            label: const Text('Go back'),
-            style: TextButton.styleFrom(foregroundColor: Colors.white70),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              _serverDraft
+                  ? 'Черновик собран по текущей истории. Финальные итоги '
+                      'появятся после 24 декабря — цифры обновятся сами.'
+                  : 'Слушай музыку — статистика появится автоматически.',
+              style: TextStyle(
+                color: Colors.white.withAlpha(100),
+                fontSize: 14,
+                height: 1.4,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            TextButton.icon(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: const Text('Назад'),
+              style: TextButton.styleFrom(foregroundColor: Colors.white70),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -403,6 +642,7 @@ class _WrappedScreenState extends State<WrappedScreen> {
       () => _buildTopTracksPage(),
       () => _buildGenresPage(),
       () => _buildStatsPage(),
+      if ((_stats!.story).trim().isNotEmpty) () => _buildStoryPage(),
       () => _buildSummaryPage(),
     ];
 
@@ -445,7 +685,26 @@ class _WrappedScreenState extends State<WrappedScreen> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(width: 48),
+                    if (_serverDraft)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withAlpha(18),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Text(
+                          'Черновик',
+                          style: TextStyle(
+                            color: Colors.white.withAlpha(160),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: 48),
                   ],
                 ),
               ),
@@ -549,6 +808,17 @@ class _WrappedScreenState extends State<WrappedScreen> {
                 ),
               ),
             ),
+            if (_serverDraft) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Черновик · финальные итоги после 24 декабря',
+                style: TextStyle(
+                  color: Colors.white.withAlpha(90),
+                  fontSize: 12,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
             const SizedBox(height: 48),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1),
@@ -1137,6 +1407,49 @@ class _WrappedScreenState extends State<WrappedScreen> {
                   value: _stats!.mostActiveMonth,
                   color: const Color(0xFF00BCD4),
                 ),
+                if (_stats!.activeDays > 0)
+                  _buildStatCard(
+                    icon: Icons.event_available_rounded,
+                    label: 'Active Days',
+                    value: '${_stats!.activeDays}',
+                    color: const Color(0xFF4CAF50),
+                  ),
+                if (_stats!.peakHour >= 0)
+                  _buildStatCard(
+                    icon: Icons.nightlight_round,
+                    label: 'Peak Hour',
+                    value:
+                        '${_stats!.peakHour.toString().padLeft(2, '0')}:00',
+                    color: const Color(0xFF673AB7),
+                  ),
+                if (_stats!.discoveries > 0)
+                  _buildStatCard(
+                    icon: Icons.explore_rounded,
+                    label: 'Discoveries',
+                    value: '${_stats!.discoveries}',
+                    color: const Color(0xFF009688),
+                  ),
+                if (_stats!.newLikes > 0)
+                  _buildStatCard(
+                    icon: Icons.favorite_rounded,
+                    label: 'New Likes',
+                    value: '${_stats!.newLikes}',
+                    color: const Color(0xFFE91E63),
+                  ),
+                if (_stats!.skips > 0)
+                  _buildStatCard(
+                    icon: Icons.skip_next_rounded,
+                    label: 'Skips',
+                    value: '${_stats!.skips}',
+                    color: const Color(0xFFFF9800),
+                  ),
+                if (_stats!.replays > 0)
+                  _buildStatCard(
+                    icon: Icons.replay_rounded,
+                    label: 'Replays',
+                    value: '${_stats!.replays}',
+                    color: const Color(0xFF2196F3),
+                  ),
               ],
             ),
           ),
@@ -1187,7 +1500,74 @@ class _WrappedScreenState extends State<WrappedScreen> {
     );
   }
 
-  // Page 5: Summary
+  // Page 5: Story (комментарий LLM из мозга)
+  Widget _buildStoryPage() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 24),
+          const Text(
+            'YOUR YEAR IN WORDS',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'KumaFlow Brain о твоём ${_stats!.year}',
+            style: TextStyle(
+              color: Colors.white.withAlpha(140),
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(8),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: _dominantColor.withAlpha(60)),
+                ),
+                child: Text(
+                  _stats!.story,
+                  style: TextStyle(
+                    color: Colors.white.withAlpha(220),
+                    fontSize: 16,
+                    height: 1.55,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded,
+                  size: 14, color: _dominantColor),
+              const SizedBox(width: 6),
+              Text(
+                'Сгенерировано KumaFlow Brain',
+                style: TextStyle(
+                  color: Colors.white.withAlpha(90),
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Page 6: Summary
   Widget _buildSummaryPage() {
     return Center(
       child: Padding(
@@ -1310,6 +1690,26 @@ class _WrappedScreenState extends State<WrappedScreen> {
                 ],
               ),
             ),
+            if (_stats!.fromBrain && _stats!.story.trim().isEmpty) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: _generating ? null : _generateStory,
+                icon: _generating
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white70),
+                      )
+                    : const Icon(Icons.auto_awesome_rounded),
+                label: Text(
+                    _generating ? 'Генерируем…' : 'Получить комментарий LLM'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: _dominantColor.withAlpha(120)),
+                ),
+              ),
+            ],
             const SizedBox(height: 32),
             Text(
               'Made with KumaFlow',

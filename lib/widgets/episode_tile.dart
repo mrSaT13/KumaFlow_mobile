@@ -135,7 +135,9 @@ class _EpisodeDownloadButtonState extends State<_EpisodeDownloadButton> {
       builder: (ctx, _) {
         final prog = off.downloadProgress[widget.episode.id];
         final isDownloading = prog != null && !prog.isComplete && !prog.isError;
-        final isDownloaded = off.isPodcastEpisodeDownloaded(widget.episode.id);
+        final isDownloaded = off.isPodcastEpisodeDownloaded(
+            widget.episode.id,
+            audioUrl: widget.episode.audioUrl);
         if (isDownloading) {
           final pct = ((prog.progress)*100).toInt();
           return SizedBox(width: 48, child: Stack(alignment: Alignment.center, children: [

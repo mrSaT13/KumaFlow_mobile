@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/brain_new_arrivals_service.dart';
+import '../services/brain_notification_routing.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
+import 'wrapped_screen.dart';
 
 /// Колокольчик новинок: своя страница с деталями.
 /// Работает везде (и без системных разрешений) — данные из моста,
@@ -249,10 +251,19 @@ class _ArrivalsScreenState extends State<ArrivalsScreen> {
                   onPressed: () => BrainNewArrivalsService.instance
                       .markRead(bridge, id),
                 ),
-          onTap: read
-              ? null
-              : () => BrainNewArrivalsService.instance
-                  .markRead(bridge, id),
+          onTap: () {
+            if (!read) {
+              BrainNewArrivalsService.instance.markRead(bridge, id);
+            }
+            if (isYearInReviewNotification(n)) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => WrappedScreen(year: yearInReviewYear(n)),
+                ),
+              );
+            }
+          },
         );
       },
         ),

@@ -11,6 +11,8 @@ import 'package:safe_device/safe_device.dart';
 import 'l10n/app_localizations.dart';
 import 'models/server_config.dart';
 import 'services/services.dart';
+import 'services/notification_router.dart';
+import 'services/push_service.dart';
 import 'services/audio_handler.dart';
 import 'services/transcoding_service.dart';
 import 'services/local_music_service.dart';
@@ -457,7 +459,7 @@ void main() async {
   // Android progress notifications for library sync + downloads
   // ignore: discarded_futures
   SyncNotificationService.instance
-      .attach(libraryProvider, offlineService)
+      .attach(libraryProvider, offlineService, brain: brainBridge)
       .catchError((e) {
     debugPrint('Failed to attach sync notifications: $e');
   });
@@ -481,6 +483,11 @@ void main() async {
       } catch (_) {}
     }
     return done;
+  }, onPlaylistsReady: () async {
+    // Плейлисты, сгенерированные мозгом, — обновляем список в фоне.
+    try {
+      await libraryProvider.loadPlaylists();
+    } catch (_) {}
   }).catchError((e) {
     debugPrint('Failed to attach arrival notifications: $e');
   });
@@ -492,6 +499,18 @@ void main() async {
   });
 
   runApp(appWithProviders);
+
+  // Тап по системному уведомлению при холодном старте: маршрутизируем
+  // payload (итоги года / пульт) на нативный экран.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    NotificationRouter.handleAppLaunch();
+    // Android 13+: без разрешения прогресс синка/скачиваний не виден в шторке.
+    SyncNotificationService.instance.ensurePermission();
+    // FCM: токен + регистрация в мозге (тихо, если Firebase не настроен).
+    PushService.instance.attach(brainSettings, brainBridge).catchError((e) {
+      debugPrint('Push attach failed: $e');
+    });
+  });
 }
 
 class KumaFlowApp extends StatelessWidget {

@@ -9,7 +9,9 @@ import '../models/artist.dart';
 import '../models/genre.dart';
 import '../models/song.dart';
 import '../providers/library_provider.dart';
+import '../providers/auth_provider.dart';
 import '../services/subsonic_service.dart';
+import '../services/local_music_service.dart';
 import '../services/theme_service.dart';
 import '../services/ml_service.dart';
 import '../services/bpm_analyzer_service.dart';
@@ -51,6 +53,12 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   bool _searchingArtists = false;
   Timer? _artistSearchTimer;
 
+  // Локальная папка: холодный старт не должен ходить на несуществующий сервер.
+  bool _localMode = false;
+  LocalMusicService? _localService;
+  int _lastLocalSongCount = 0;
+  bool _skipping = false;
+
   // expand similar artists under tapped artist
   String? _expandedArtistId;
   final Map<String, List<Artist>> _similarCache = {};
@@ -89,6 +97,7 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   /// merged with the local list so anyone can be found.
   Future<void> _searchArtistsServer(String q) async {
     if (!mounted || _artistSearch.text.trim() != q) return;
+    if (_localMode) return; // в локальной папке серверного поиска нет
     setState(() => _searchingArtists = true);
     try {
       final libraryProvider =
@@ -114,12 +123,25 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
     _subsonic = Provider.of<SubsonicService>(context, listen: false);
     _ml = Provider.of<MLService>(context, listen: false);
 
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    _localMode =
+        auth.isLocalOnlyMode || auth.config?.serverFamily == 'local';
+
     final libraryProvider =
         Provider.of<LibraryProvider>(context, listen: false);
-    if (!libraryProvider.isInitialized) {
+    // В локальном режиме LibraryProvider инициализирует MainScreen уже
+    // с local-only флагом; здесь серверный initialize не нужен.
+    if (!_localMode && !libraryProvider.isInitialized) {
       libraryProvider.initialize().catchError((e) {
         debugPrint('Library init failed during cold start: $e');
       });
+    }
+
+    // Локальная папка: артистов/жанры берём из файлов, а не с сервера.
+    // Сканирование продолжается в фоне, экран при этом не висит.
+    if (_localMode) {
+      await _loadLocalColdStart();
+      return;
     }
 
     List<Genre> genres = [];
@@ -132,19 +154,20 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
       final artistsFuture = _subsonic.getArtists();
       final starredFuture = _subsonic.getStarred();
       try {
-        genres = await genresFuture;
+        genres = await genresFuture.timeout(const Duration(seconds: 10));
       } catch (e) {
         genresFailed = true;
         debugPrint('Cold start getGenres failed: $e');
       }
       try {
-        artists = await artistsFuture;
+        artists = await artistsFuture.timeout(const Duration(seconds: 10));
       } catch (e) {
         artistsFailed = true;
         debugPrint('Cold start getArtists failed: $e');
       }
       try {
-        likedSongs = (await starredFuture).songs;
+        likedSongs =
+            (await starredFuture.timeout(const Duration(seconds: 10))).songs;
       } catch (e) {
         debugPrint('Cold start getStarred failed: $e');
       }
@@ -189,6 +212,65 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
     // preload fallback covers for artists without coverArt
     _preloadFallbackCovers();
   }
+
+  /// Заполняет шаг жанров/артистов из локальных файлов.
+  Future<void> _loadLocalColdStart() async {
+    final local = LocalMusicService();
+    _localService = local;
+    local.removeListener(_onLocalLibraryChanged);
+    local.addListener(_onLocalLibraryChanged);
+
+    try {
+      if (!local.isInitialized) {
+        await local.initialize().timeout(const Duration(seconds: 5));
+      }
+    } catch (e) {
+      debugPrint('Cold start local init failed: $e');
+    }
+
+    // Первое сканирование папки может идти долго — запускаем его в фоне,
+    // а экран сразу показывает то, что уже есть, и кнопку «Пропустить».
+    if (local.songs.isEmpty && !local.isScanning) {
+      unawaited(local.scanForMusic());
+    }
+
+    _applyLocalLibrary(local);
+  }
+
+  void _onLocalLibraryChanged() {
+    final local = _localService;
+    if (!mounted || local == null || !_localMode || local.isScanning) return;
+    final count = local.songs.length;
+    if (count == 0 || count == _lastLocalSongCount) return;
+    _lastLocalSongCount = count;
+    _applyLocalLibrary(local);
+  }
+
+  void _applyLocalLibrary(LocalMusicService local) {
+    final songs = local.songs;
+    final counts = <String, int>{};
+    for (final s in songs) {
+      final g = (s.genre ?? '').trim();
+      if (g.isEmpty) continue;
+      counts[g] = (counts[g] ?? 0) + 1;
+    }
+    final genres = counts.entries
+        .map((e) => Genre(value: e.key, songCount: e.value, albumCount: 0))
+        .toList()
+      ..sort((a, b) => b.songCount.compareTo(a.songCount));
+
+    if (!mounted) return;
+    setState(() {
+      _genreCandidates = genres.map((g) => g.value).toSet();
+      _allArtists = local.artists;
+      _likedSongsCache = const [];
+      // Локальный режим не должен показывать серверные ошибки.
+      _error = null;
+      _loading = false;
+    });
+    _preloadFallbackCovers();
+  }
+
 
   void _preloadFallbackCovers() {
     // Map artistId -> coverArt from likedSongs or genreSongs later
@@ -256,11 +338,31 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
 
   Future<void> _onGenresNext() async {
     setState(() => _loading = true);
+
+    // Локальная папка: песни жанров фильтруем из уже просканированных файлов.
+    if (_localMode) {
+      try {
+        final selected = _selectedGenres.toSet();
+        final localSongs = LocalMusicService()
+            .songs
+            .where((s) => selected.contains((s.genre ?? '').trim()))
+            .take(120)
+            .toList();
+        if (mounted) setState(() => _genreSongs = localSongs);
+        _animateToPage(1);
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+      return;
+    }
+
     try {
       final results = await Future.wait(
         _selectedGenres.map((genre) async {
           try {
-            return await _subsonic.getSongsByGenre(genre, count: 60);
+            return await _subsonic
+                .getSongsByGenre(genre, count: 60)
+                .timeout(const Duration(seconds: 10));
           } catch (e) {
             debugPrint('Genre "$genre" fetch failed: $e');
             return <Song>[];
@@ -290,8 +392,14 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   Future<void> _onArtistNext() async {
     setState(() => _training = true);
     try {
-      final starredSearch = await _subsonic.getStarred();
-      final likedIds = starredSearch.songs.map((s) => s.id).toList();
+      final likedIds = _localMode
+          ? const <String>[]
+          : (await _subsonic
+                  .getStarred()
+                  .timeout(const Duration(seconds: 10)))
+              .songs
+              .map((s) => s.id)
+              .toList();
 
       // Names for bandit arms (id -> display name).
       final artistNames = <String, String>{};
@@ -332,6 +440,7 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   @override
   void dispose() {
     _artistSearchTimer?.cancel();
+    _localService?.removeListener(_onLocalLibraryChanged);
     _pageController.dispose();
     _genreSearch.dispose();
     _artistSearch.dispose();
@@ -496,6 +605,12 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
                                     color: _isDark ? Colors.white : Colors.black87,
                                   ),
                                 ),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  onPressed:
+                                      _skipping ? null : _skipOnboarding,
+                                  child: const Text('Пропустить'),
+                                ),
                               ],
                             ),
                           )
@@ -537,6 +652,11 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
                               const SizedBox(height: 6),
                               Text('Это может занять несколько секунд',
                                   style: TextStyle(fontSize: 13, color: _isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText)),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: _skipping ? null : _skipOnboarding,
+                                child: const Text('Пропустить'),
+                              ),
                             ],
                           ),
                         ),
@@ -568,6 +688,20 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
             ),
           ),
           _stepDots(accent),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: _skipping ? null : _skipOnboarding,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              foregroundColor:
+                  _isDark ? Colors.white70 : Colors.black54,
+            ),
+            child: const Text(
+              'Пропустить',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
@@ -982,6 +1116,50 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
       await _ml.markColdStartDone();
     } finally {
       if (mounted) setState(() => _finishing = false);
+    }
+  }
+
+  /// Пропустить холодный старт. Экран закрывается сразу, а попытка
+  /// (скан локальной папки или лёгкий refresh сервера) продолжается в фоне.
+  Future<void> _skipOnboarding() async {
+    if (_skipping) return;
+    if (mounted) setState(() => _skipping = true);
+
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final lib = Provider.of<LibraryProvider>(context, listen: false);
+    final local = LocalMusicService();
+    final isLocal = _localMode ||
+        auth.isLocalOnlyMode ||
+        auth.config?.serverFamily == 'local';
+
+    // Не держим пользователя на 10–30-секундных таймаутах.
+    try {
+      _subsonic.cancelPendingRequests();
+    } catch (_) {}
+
+    unawaited(() async {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      try {
+        if (isLocal) {
+          if (!local.isInitialized) await local.initialize();
+          if (local.songs.isEmpty && !local.isScanning) {
+            await local.scanForMusic();
+          }
+          lib.setLocalMusicService(local, mergeWithServer: false);
+          lib.setLocalOnlyMode(true);
+          if (!lib.isInitialized) await lib.initialize();
+        } else {
+          await lib.refreshOnline();
+        }
+      } catch (e) {
+        debugPrint('Cold start background retry failed: $e');
+      }
+    }());
+
+    try {
+      await _ml.markColdStartDone();
+    } finally {
+      if (mounted) setState(() => _skipping = false);
     }
   }
 
