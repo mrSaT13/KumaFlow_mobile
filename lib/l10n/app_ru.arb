@@ -69,14 +69,18 @@
   "@artistMixWithName": {
     "description": "Artist mix title with artist name",
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "timeVibesWithName": "{name}-вайб",
   "@timeVibesWithName": {
     "description": "Time-of-day vibes title",
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "recentlyPlayed": "Недавно играли",
@@ -421,7 +425,7 @@
       }
     }
   },
-  "songsCount": "{count, plural, one {} few {{count} песни} many {{count} песен}=0{Нет песен} =1{1 песня} other{{count} песен}}",
+  "songsCount": "{count, plural, =0{??? ?????} one{{count} ?????} few{{count} ?????} many{{count} ?????} other{{count} ?????}}",
   "@songsCount": {
     "description": "Songs count with plural support",
     "placeholders": {
@@ -430,7 +434,7 @@
       }
     }
   },
-  "albumsCount": "{count, plural, one {} few {{count} альбома} many {{count} альбомов}=0{Нет альбомов} =1{1 альбом} other{{count} альбомов}}",
+  "albumsCount": "{count, plural, =0{??? ????????} one{{count} ??????} few{{count} ???????} many{{count} ????????} other{{count} ????????}}",
   "@albumsCount": {
     "description": "Albums count with plural support",
     "placeholders": {
@@ -2381,8 +2385,7 @@
   "supportParagraph1": "Мы — команда KumaFlow, разработчики KumaFlow. Мы создали это приложение, потому что любим музыку и считаем, что каждый заслуживает красивый и бесплатный музыкальный плеер.",
   "supportParagraph2": "KumaFlow полностью бесплатен и с открытым исходным кодом. Без рекламы и подписок. Мы делаем его в свободное время, потому что искренне любим создавать что-то полезное для людей.",
   "supportParagraph3": "Но серверы, инструменты разработки и кофе стоят денег 😅 Если KumaFlow стал частью вашей повседневной жизни и вы хотите сказать «спасибо», небольшое пожертвование будет очень ценно. Оно помогает покрыть расходы и мотивирует добавлять новые фишки.",
-  "supportParagraph4": "Но никакого давления — ваша радость от приложения уже лучшая награда! 💙"
-,
+  "supportParagraph4": "Но никакого давления — ваша радость от приложения уже лучшая награда! 💙",
   "loginServerType": "Тип сервера",
   "loginLocalFolder": "Локальная папка",
   "loginLocalFolderHint": "Музыка играет прямо из папок на устройстве. Сервер не нужен.",

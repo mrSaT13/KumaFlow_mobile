@@ -1,4 +1,4 @@
-﻿{
+{
   "@@locale": "pt",
   "@@last_modified": "2026-02-07T16:10:00Z",
   "appName": "KumaFlow",
@@ -371,7 +371,7 @@
       }
     }
   },
-  "songsCount": "{count, plural, one {}=0{Sem músicas} =1{1 música} other{{count} músicas}}",
+  "songsCount": "{count, plural, =0{Sem m?sicas} one{1 m?sica} other{{count} m?sicas}}",
   "@songsCount": {
     "description": "Songs count with plural support",
     "placeholders": {
@@ -380,7 +380,7 @@
       }
     }
   },
-  "albumsCount": "{count, plural, one {}=0{Sem álbuns} =1{1 álbum} other{{count} álbuns}}",
+  "albumsCount": "{count, plural, =0{Sem ?lbuns} one{1 ?lbum} other{{count} ?lbuns}}",
   "@albumsCount": {
     "description": "Albums count with plural support",
     "placeholders": {
@@ -1757,7 +1757,6 @@
   "@aboutLinkDiscord": {
     "description": "Link tile title for the Discord server"
   },
-
   "lyricsSection": "LYRICS",
   "wordByWordSync": "Word-by-Word Sync",
   "wordByWordSyncSubtitle": "Analyzes audio locally with Whisper AI for precise word highlighting",

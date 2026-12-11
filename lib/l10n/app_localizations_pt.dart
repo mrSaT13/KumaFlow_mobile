@@ -348,9 +348,9 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count músicas',
-      one: '1 música',
-      zero: 'Sem músicas',
+      other: '$count m?sicas',
+      one: '1 m?sica',
+      zero: 'Sem m?sicas',
     );
     return '$_temp0';
   }
@@ -360,9 +360,9 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count álbuns',
-      one: '1 álbum',
-      zero: 'Sem álbuns',
+      other: '$count ?lbuns',
+      one: '1 ?lbum',
+      zero: 'Sem ?lbuns',
     );
     return '$_temp0';
   }

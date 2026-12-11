@@ -348,11 +348,11 @@ class AppLocalizationsRu extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count песен',
-      one: '1 песня',
-      zero: 'Нет песен',
-      many: '$count песен',
-      few: '$count песни',
+      other: '$count ?????',
+      many: '$count ?????',
+      few: '$count ?????',
+      one: '$count ?????',
+      zero: '??? ?????',
     );
     return '$_temp0';
   }
@@ -362,11 +362,11 @@ class AppLocalizationsRu extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count альбомов',
-      one: '1 альбом',
-      zero: 'Нет альбомов',
-      many: '$count альбомов',
-      few: '$count альбома',
+      other: '$count ????????',
+      many: '$count ????????',
+      few: '$count ???????',
+      one: '$count ??????',
+      zero: '??? ????????',
     );
     return '$_temp0';
   }

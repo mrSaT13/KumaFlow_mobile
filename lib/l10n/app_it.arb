@@ -1,4 +1,4 @@
-﻿{
+{
   "@@locale": "it",
   "@@last_modified": "2026-02-07T16:10:00Z",
   "appName": "KumaFlow",
@@ -371,7 +371,7 @@
       }
     }
   },
-  "songsCount": "{count, plural, one {}=0{Nessuna canzone} =1{1 canzone} other{{count} canzoni}}",
+  "songsCount": "{count, plural, =0{Nessuna canzone} one{1 canzone} other{{count} canzoni}}",
   "@songsCount": {
     "description": "Songs count with plural support",
     "placeholders": {
@@ -380,7 +380,7 @@
       }
     }
   },
-  "albumsCount": "{count, plural, one {}=0{Nessun album} =1{1 album} other{{count} album}}",
+  "albumsCount": "{count, plural, =0{Nessun album} one{1 album} other{{count} album}}",
   "@albumsCount": {
     "description": "Albums count with plural support",
     "placeholders": {
@@ -1755,7 +1755,6 @@
   "@aboutLinkDiscord": {
     "description": "Link tile title for the Discord server"
   },
-
   "lyricsSection": "LYRICS",
   "wordByWordSync": "Word-by-Word Sync",
   "wordByWordSyncSubtitle": "Analyzes audio locally with Whisper AI for precise word highlighting",
@@ -1771,7 +1770,6 @@
   "wordSyncClearCache": "Clear Word Sync Cache",
   "wordSyncClearCacheSubtitle": "Removes locally stored word timestamps",
   "wordSyncNotSupported": "Not supported on this platform",
-
   "@_SUPPORT": {},
   "supportGreeting": "Ciao! 👋",
   "supportParagraph1": "Sono KumaFlow Team, lo sviluppatore di KumaFlow. Ho creato questa app perché amo la musica e credo che tutti meritino un lettore musicale bellissimo e gratuito.",
