@@ -63,17 +63,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Write Firebase config (build-time only)
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ -z "${GOOGLE_SERVICES_JSON:-}" ]; then
-            echo "::error::GOOGLE_SERVICES_JSON secret is not set. It is required for the Android build (the file is compiled into the APK)."
-            exit 1
-          fi
-          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-          echo "✅ Firebase config written for build (not committed)"
-
       - name: Decode Android Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
