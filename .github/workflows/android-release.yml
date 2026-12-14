@@ -140,6 +140,9 @@ jobs:
             --dart-define=COUNTLY_SERVER_URL="${COUNTLY_SERVER_URL:-}" \
             --dart-define=COUNTLY_APP_KEY="${COUNTLY_APP_KEY:-}"
           ls -lh build/app/outputs/flutter-apk/
+          # Имя как у прошлых релизов (UpdateService берёт первый .apk).
+          cp build/app/outputs/flutter-apk/app-release.apk \
+             "KumaFlow-Mobile-${{ steps.ver.outputs.version }}.apk"
 
       - name: Verify APK (version, ABI, signature)
         id: apk
@@ -166,16 +169,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: KumaFlow v${{ steps.ver.outputs.version }}
+          name: KumaFlow Mobile ${{ steps.ver.outputs.version }}
           generate_release_notes: true
           append_body: true
           make_latest: true
           body: |
             ### Android
-            - `app-release.apk` — подписанный release-APK, ставится поверх предыдущей версии.
+            - `KumaFlow-Mobile-${{ steps.ver.outputs.version }}.apk` — подписанный release-APK, ставится поверх предыдущей версии.
             - SHA-256: `${{ steps.apk.outputs.sha }}`
 
             Обновление появится в приложении автоматически (Настройки → проверить обновления).
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: KumaFlow-Mobile-${{ steps.ver.outputs.version }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
