@@ -65,9 +65,11 @@ try {
     $apkVersion = $null
     if ($aapt) {
         $badging = & $aapt.FullName dump badging $dst 2>$null
-        $m = ($badging | Select-String -Pattern "versionName='([^']+)'" |
+        $m = ($badging | Select-String -Pattern 'versionName=' |
                 Select-Object -First 1)
-        if ($m) { $apkVersion = $m.Matches[0].Groups[1].Value }
+        if ($m) {
+            $apkVersion = ($m.Line -split "versionName='")[1].Split("'")[0]
+        }
     }
 
     Write-Host ''
@@ -99,7 +101,7 @@ try {
     Write-Host "3) Attach:  $assetName  (из папки dist)"
     Write-Host "4) Убедиться, что НЕ стоит Draft / Pre-release, нажать Publish release."
     Write-Host ''
-    Write-Host "В описание можно вставить: SHA-256 ``$sha``"
+    Write-Host ('В описание можно вставить: SHA-256 ' + $sha)
 
     if ($OpenReleases) { Start-Process $newReleaseUrl }
 }
