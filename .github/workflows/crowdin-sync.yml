@@ -1,10 +1,10 @@
 name: Crowdin Translations Sync
 
 on:
-  # Run on push to master to upload new source strings
+  # Run on push to main to upload new source strings
   push:
     branches:
-      - master
+      - main
     paths:
       - 'lib/l10n/app_*.arb'
 
@@ -16,7 +16,31 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Секреты нельзя проверять в job-level `if`, поэтому сначала отдельный шаг
+  # выясняет, настроены ли они. Без них workflow НЕ падает красным (раньше
+  # Crowdin падал с «api_token/project_id missing» при каждом запуске), а
+  # просто пропускается с понятным сообщением.
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          CROWDIN_TOKEN: ${{ secrets.CROWDIN_API_TOKEN }}
+          CROWDIN_PROJECT: ${{ secrets.CROWDIN_PROJECT_ID }}
+        run: |
+          if [ -n "$CROWDIN_TOKEN" ] && [ -n "$CROWDIN_PROJECT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Crowdin sync enabled."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Crowdin secrets (CROWDIN_API_TOKEN / CROWDIN_PROJECT_ID) are not set — sync skipped."
+          fi
+
   sync-crowdin:
+    needs: preflight
+    if: needs.preflight.outputs.enabled == 'true'
     permissions:
       contents: write
       pull-requests: write
@@ -113,7 +137,7 @@ jobs:
           title: 'New Crowdin translations'
           body: 'New translations from Crowdin with normalized @@locale entries to prevent build failures.'
           branch: 'l10n_crowdin_action'
-          base: 'master'
+          base: 'main'
 
       # - name: Enable Pull Request Automerge
       #   if: steps.cpr.outputs.pull_request-number != ''
