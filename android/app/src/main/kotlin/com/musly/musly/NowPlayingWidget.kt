@@ -21,9 +21,31 @@ class NowPlayingWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        for (appWidgetId in appWidgetIds) {
-            renderWidget(context, appWidgetManager, appWidgetId, prefs)
+        // См. WidgetCompact.onUpdate: рендер только в фоне через goAsync,
+        // без сети — иначе занятый главный поток ловит ANR на APPWIDGET_UPDATE.
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val prefs =
+                    appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val now = System.currentTimeMillis()
+                val last = prefs.getLong(KEY_LAST_RENDER_MS, 0L)
+                if (now - last < 2000L) return@launch
+                for (id in ids) {
+                    renderWidget(
+                        appContext, appWidgetManager, id, prefs,
+                        allowNetwork = false
+                    )
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    pending.finish()
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 
@@ -82,6 +104,7 @@ class NowPlayingWidget : AppWidgetProvider() {
         private const val KEY_POSITION = "widget_position"
         private const val KEY_DURATION = "widget_duration"
         private const val KEY_ACCENT_COLOR = "widget_accent_color"
+        private const val KEY_LAST_RENDER_MS = "widget_last_render_ms"
 
         fun updateWidget(
             context: Context,
@@ -112,6 +135,7 @@ class NowPlayingWidget : AppWidgetProvider() {
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val componentName = ComponentName(context, NowPlayingWidget::class.java)
             val widgetIds = appWidgetManager.getAppWidgetIds(componentName)
+            prefs.edit().putLong(KEY_LAST_RENDER_MS, System.currentTimeMillis()).apply()
             for (widgetId in widgetIds) {
                 renderWidget(context, appWidgetManager, widgetId, prefs)
             }
@@ -132,6 +156,7 @@ class NowPlayingWidget : AppWidgetProvider() {
             val widgetIds = appWidgetManager.getAppWidgetIds(componentName)
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putLong(KEY_LAST_RENDER_MS, System.currentTimeMillis()).apply()
             for (widgetId in widgetIds) {
                 renderWidget(context, appWidgetManager, widgetId, prefs)
             }
@@ -147,7 +172,8 @@ class NowPlayingWidget : AppWidgetProvider() {
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
-            prefs: android.content.SharedPreferences
+            prefs: android.content.SharedPreferences,
+            allowNetwork: Boolean = true
         ) {
             val title = prefs.getString(KEY_TITLE, "No Track") ?: "No Track"
             val artist = prefs.getString(KEY_ARTIST, "") ?: ""
@@ -260,7 +286,9 @@ class NowPlayingWidget : AppWidgetProvider() {
             )
 
             // Load cover art in background (downscaled to avoid RemoteViews OOM)
-            if (coverUrl != null) {
+            val isRemoteCover = coverUrl != null &&
+                (coverUrl.startsWith("http://") || coverUrl.startsWith("https://"))
+            if (coverUrl != null && (allowNetwork || !isRemoteCover)) {
                 loadCoverArt(context, coverUrl) { bitmap ->
                     try {
                         if (bitmap != null) {
@@ -309,8 +337,8 @@ class NowPlayingWidget : AppWidgetProvider() {
                         val imageUrl = URL(url)
                         val connection = imageUrl.openConnection() as HttpURLConnection
                         connection.doInput = true
-                        connection.connectTimeout = 8000
-                        connection.readTimeout = 8000
+                        connection.connectTimeout = 4000
+                        connection.readTimeout = 4000
                         connection.instanceFollowRedirects = true
                         connection.connect()
                         val inputStream = connection.inputStream

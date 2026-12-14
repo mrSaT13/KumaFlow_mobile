@@ -484,6 +484,18 @@ class KumaFlowBrainClient {
   /// -> {moods:[{name,count}]}. name — нормализованный (strip+lower, RU тоже).
   Future<Map<String, dynamic>> libraryMoods() => _get('/api/library/moods');
 
+  /// Поиск по каталогу мозга: GET /api/tracks?q=... -> {items:[{id,title,
+  /// artist_name,...}]}. Нужен как fallback-резолв external_id → uuid для
+  /// настроений, если сервер ещё не принимает external_id напрямую.
+  Future<Map<String, dynamic>> searchTracks(String query, {int limit = 10}) {
+    final q = query.trim();
+    if (q.isEmpty) return Future.value(const {'items': <dynamic>[]});
+    return _get('/api/tracks', {
+      'q': q,
+      'limit': limit.clamp(1, 50),
+    });
+  }
+
   /// Треки с фильтром настроения: GET /api/tracks?...&mood=
   /// mood — exact-match по всем лейблам; пустой после чистки НЕ слать
   /// (сервер отдаст 400 invalid mood). Нет хитов -> {items:[],total:0}.

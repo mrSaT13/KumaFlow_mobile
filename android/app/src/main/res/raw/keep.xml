@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ресурсы, которые flutter_local_notifications ищет по ИМЕНИ из Dart
+  (`icon: 'ic_stat_sync'`, `DrawableResourceAndroidBitmap('ic_notif_large')`).
+  R8/ресурс-шринкер не видит такие ссылки и вырезал их из release-APK:
+  отсюда `[SyncNotif] show failed: invalid_large_icon` и уведомление без
+  иконки. Держим оба имени.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notif_large,@drawable/ic_stat_sync" />

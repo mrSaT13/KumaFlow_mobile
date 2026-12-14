@@ -24,6 +24,43 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   DateTime? _nextRetryAt;
   bool _syncing = false;
 
+  /// События из плеера (play/complete/skip/…) раньше жили ТОЛЬКО в памяти:
+  /// любая ошибка сети или перезапуск приложения — и прослушивание волны
+  /// бесследно исчезало из мозга («слушаю, а в Brain пусто»). Теперь буфер
+  /// переживает рестарт и флашится ретрай-таймером по backoff.
+  static const String _kPendingKey = 'brain_pending_events_v1';
+  static const int _pendingCap = 500;
+
+  /// История прослушиваний (POST /history) раньше не буферизовалась вообще:
+  /// офлайн/ошибка/рестарт — и прослушивание не попадало в историю мозга.
+  /// События в /events уходят отдельно, но историю сервер пишет только здесь.
+  static const String _kPendingHistoryKey = 'brain_pending_history_v1';
+  static const int _pendingHistoryCap = 300;
+  final List<Map<String, dynamic>> _pendingHistory = [];
+  final Set<String> _sentHistoryKeys = {};
+  bool _flushingHistory = false;
+  Timer? _retryTimer;
+  bool _pendingLoaded = false;
+  bool _persistScheduled = false;
+  bool _flushing = false;
+
+  /// Диагностика молчаливых best-effort путей (история/события). Раньше
+  /// ошибки глотались полностью, и «слушаю волну, а в мозг не уходит»
+  /// нельзя было различить по логу. Пишем не чаще раза в 30 секунд.
+  DateTime? _lastDiagAt;
+
+  void _diag(String msg) {
+    try {
+      final now = DateTime.now();
+      if (_lastDiagAt != null &&
+          now.difference(_lastDiagAt!) < const Duration(seconds: 30)) {
+        return;
+      }
+      _lastDiagAt = now;
+      debugPrint('[Brain] $msg');
+    } catch (_) {}
+  }
+
   /// missing из KumaFlowBrainWaveResolver — складываем в exclude_ids следующего
   /// waveContinue (по ТЗ 3b). Cap 500 как в вебе (brain-autodj.ts:16), dedup.
   final List<String> _pendingExcludeIds = [];
@@ -356,13 +393,135 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   KumaFlowBrainBridge(this.settings) {
     settings.addListener(_onSettingsChanged);
     _onSettingsChanged();
+    unawaited(_loadPendingEvents());
   }
 
   @override
   void dispose() {
     _stopAutoSyncLoop();
+    _retryTimer?.cancel();
+    _retryTimer = null;
     settings.removeListener(_onSettingsChanged);
     super.dispose();
+  }
+
+  // ---------- персистентный буфер событий ----------
+
+  Future<void> _loadPendingEvents() async {
+    if (_pendingLoaded) return;
+    _pendingLoaded = true;
+    try {
+      final p = await SharedPreferences.getInstance();
+
+      final raw = p.getString(_kPendingKey);
+      if (raw != null && raw.isNotEmpty) {
+        final list = json.decode(raw);
+        if (list is List) {
+          final loaded = list
+              .whereType<Map>()
+              .map(Map<String, dynamic>.from)
+              .where((e) => (e['track_id'] ?? '').toString().isNotEmpty)
+              .toList();
+          // Текущая сессия могла уже добавить события — не теряем их.
+          final existing = _pendingEvents
+              .map((e) => '${e['track_id']}|${e['action']}')
+              .toSet();
+          for (final e in loaded) {
+            if (existing.add('${e['track_id']}|${e['action']}')) {
+              _pendingEvents.add(e);
+            }
+          }
+          while (_pendingEvents.length > _pendingCap) {
+            _pendingEvents.removeAt(0);
+          }
+        }
+      }
+
+      final rawHist = p.getString(_kPendingHistoryKey);
+      if (rawHist != null && rawHist.isNotEmpty) {
+        final list = json.decode(rawHist);
+        if (list is List) {
+          final loaded = list
+              .whereType<Map>()
+              .map(Map<String, dynamic>.from)
+              .where((e) => (e['track_id'] ?? '').toString().isNotEmpty)
+              .toList();
+          final existing = _pendingHistory
+              .map((e) => '${e['track_id']}|${e['played_at']}')
+              .toSet();
+          for (final e in loaded) {
+            if (existing.add('${e['track_id']}|${e['played_at']}')) {
+              _pendingHistory.add(e);
+            }
+          }
+          while (_pendingHistory.length > _pendingHistoryCap) {
+            _pendingHistory.removeAt(0);
+          }
+        }
+      }
+
+      if (_pendingEvents.isNotEmpty || _pendingHistory.isNotEmpty) {
+        _diag('restored ${_pendingEvents.length} events, '
+            '${_pendingHistory.length} history');
+      }
+      if (isActive && !isOfflineNow) unawaited(_flushAll());
+    } catch (_) {}
+  }
+
+  /// Отложенная запись буфера на диск: событий может быть пачка за секунду,
+  /// SharedPreferences на каждый play — лишний I/O в главном изоляте.
+  void _schedulePersistPending() {
+    if (_persistScheduled) return;
+    _persistScheduled = true;
+    Future<void>(() async {
+      _persistScheduled = false;
+      try {
+        final p = await SharedPreferences.getInstance();
+        final trimmed = _pendingEvents.length > _pendingCap
+            ? _pendingEvents.sublist(_pendingEvents.length - _pendingCap)
+            : _pendingEvents;
+        await p.setString(_kPendingKey, json.encode(trimmed));
+        final hist = _pendingHistory.length > _pendingHistoryCap
+            ? _pendingHistory.sublist(
+                _pendingHistory.length - _pendingHistoryCap)
+            : _pendingHistory;
+        await p.setString(_kPendingHistoryKey, json.encode(hist));
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _flushAll() async {
+    await _flushEvents();
+    await _flushHistory();
+  }
+
+  /// Публичный пинок буфера (возврат сети, resume приложения): догоняем
+  /// события и историю, не дожидаясь следующего play.
+  void flushPending() {
+    if (isActive) unawaited(_flushAll());
+  }
+
+  /// Таймер добора буфера после ошибки. Без него события ждали следующего
+  /// play/complete: послушал волну и закрыл приложение — в мозг ничего.
+  void _scheduleRetry() {
+    if (!isActive || (_pendingEvents.isEmpty && _pendingHistory.isEmpty)) {
+      return;
+    }
+    _retryTimer?.cancel();
+    final at = _nextRetryAt;
+    var delay = const Duration(seconds: 10);
+    if (at != null) {
+      delay = at.difference(DateTime.now());
+      if (delay < const Duration(seconds: 2)) {
+        delay = const Duration(seconds: 2);
+      }
+    }
+    _retryTimer = Timer(delay, () {
+      _retryTimer = null;
+      if (!isActive) return;
+      if (_pendingEvents.isEmpty && _pendingHistory.isEmpty) return;
+      unawaited(_flushAll());
+    });
   }
 
   void _onSettingsChanged() {
@@ -372,15 +531,17 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       _client = settings.isActive
           ? KumaFlowBrainClient(settings.normalizedBaseUrl, authToken: settings.apiToken)
           : null;
-      _pendingEvents.clear();
       _pendingExcludeIds.clear();
       _failCount = 0;
       _nextRetryAt = null;
+      _retryTimer?.cancel();
       _loadCachedOptions();
       notifyListeners();
       // Каталог занятий — best-effort сразу при активации, без ожидания UI.
       if (isActive && !isOfflineNow) {
         unawaited(fetchWaveOptions());
+        // Буфер событий, накопленный до готовности клиента — догоняем.
+        if (_pendingEvents.isNotEmpty) unawaited(_flushEvents());
         // Полный синк вкусов: один раз при подключении и дальше раз в сутки.
         _startAutoSyncLoop();
         // Удаления вкусов с других устройств — тоже сразу, но только если
@@ -882,7 +1043,10 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     String? artistName,
     String? genre,
   }) {
-    if (!isActive || trackId.isEmpty) return;
+    // Мост настроен, но клиент ещё не готов (настройки грузятся при старте):
+    // событие всё равно буферизуем — иначе первые треки после запуска
+    // терялись молча. Совсем выключенный мост не копим.
+    if (trackId.isEmpty || !settings.isActive) return;
     // Артист/жанр из локальной библиотеки: идут в /events и (через _recentRing)
     // внутри waveContinue(recent_events). Сервер использует их для капа
     // артиста между дозаправками; старые клиенты могут не слать поля.
@@ -894,9 +1058,10 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       if (genre != null && genre.isNotEmpty) 'genre': genre,
     };
     _pendingEvents.add(Map<String, dynamic>.from(ev));
-    if (_pendingEvents.length > 500) {
-      _pendingEvents.removeRange(0, _pendingEvents.length - 500);
+    if (_pendingEvents.length > _pendingCap) {
+      _pendingEvents.removeRange(0, _pendingEvents.length - _pendingCap);
     }
+    _schedulePersistPending();
     _recentRing.add(Map<String, dynamic>.from(ev));
     while (_recentRing.length > _recentRingCap) {
       _recentRing.removeAt(0);
@@ -904,6 +1069,7 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     // Офлайн / занятая волна / пауза после 429: только буферизуем, сеть не
     // трогаем. События из буфера НЕ удаляем — флаш догонит позже.
     if (isOfflineNow ||
+        !isActive ||
         BrainWaveLane.instance.isWaveInFlight ||
         BrainHttpGate.instance.isBlocked) {
       return;
@@ -937,32 +1103,114 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   }
 
   void reportHistory(String trackId, {DateTime? at}) {
-    if (!isActive || trackId.isEmpty || isOfflineNow) return;
-    unawaited(() async {
-      if (!_canTry()) return;
-      try {
-        await _client!
-            .postHistory(settings.userId, trackId,
-                (at ?? DateTime.now()).toIso8601String())
-            .timeout(const Duration(seconds: 10));
+    if (trackId.isEmpty || !settings.isActive) return;
+    // История — единственный путь, которым сервер пишет PlayHistory/plays и
+    // из которого строится «История» и вкус. Раньше офлайн/ошибка/рестарт
+    // теряли её молча. Теперь: дедуп по (трек, минута), буфер на диске,
+    // флаш с backoff.
+    final when = at ?? DateTime.now();
+    final iso = when.toIso8601String();
+    final key = '$trackId|${iso.substring(0, 16)}';
+    if (_sentHistoryKeys.contains(key)) return;
+    if (_pendingHistory.any(
+        (e) => '${e['track_id']}|${e['played_at']}' == '$trackId|$iso')) {
+      return;
+    }
+    _pendingHistory.add({'track_id': trackId, 'played_at': iso});
+    if (_pendingHistory.length > _pendingHistoryCap) {
+      _pendingHistory.removeRange(
+          0, _pendingHistory.length - _pendingHistoryCap);
+    }
+    _schedulePersistPending();
+    if (isOfflineNow || !isActive) {
+      _scheduleRetry();
+      return;
+    }
+    unawaited(_flushHistory());
+  }
+
+  Future<void> _flushHistory() async {
+    if (!isActive ||
+        _pendingHistory.isEmpty ||
+        _flushingHistory ||
+        !_canTry() ||
+        isOfflineNow ||
+        BrainHttpGate.instance.isBlocked) {
+      return;
+    }
+    _flushingHistory = true;
+    var sent = 0;
+    try {
+      while (_pendingHistory.isNotEmpty) {
+        final e = _pendingHistory.first;
+        final tid = '${e['track_id']}';
+        final playedAt = '${e['played_at']}';
+        try {
+          await _client!
+              .postHistory(settings.userId, tid, playedAt)
+              .timeout(const Duration(seconds: 10));
+        } on KumaFlowBrainSkipped catch (_) {
+          break; // шлюз 429 — остаток в буфере
+        } catch (err) {
+          final permanent = _isPermanentHistoryError(err);
+          if (permanent) {
+            // 404: мозг не знает этот трек (library sync сервера отстал).
+            // Раньше такой элемент навсегда застревал первым в очереди и
+            // блокировал остальные — теперь выбрасываем и идём дальше.
+            _pendingHistory.removeAt(0);
+            _sentHistoryKeys.add('$tid|${playedAt.substring(
+                0, playedAt.length < 16 ? playedAt.length : 16)}');
+            _noteSuccess();
+            _schedulePersistPending();
+            _diag('history $tid dropped (404 track not found on brain)');
+            continue;
+          }
+          _noteFail();
+          _diag('history $tid failed (${_pendingHistory.length} pending): $err');
+          _scheduleRetry();
+          break;
+        }
+        _pendingHistory.removeAt(0);
+        _sentHistoryKeys.add('$tid|${playedAt.substring(
+            0, playedAt.length < 16 ? playedAt.length : 16)}');
+        if (_sentHistoryKeys.length > 400) {
+          _sentHistoryKeys.remove(_sentHistoryKeys.first);
+        }
+        sent++;
         _noteSuccess();
-      } on KumaFlowBrainSkipped catch (_) {
-        // Шлюз 429: тихий пропуск, не считаем failed sync.
-      } catch (_) {
-        _noteFail();
+        _schedulePersistPending();
       }
-    }());
+    } finally {
+      _flushingHistory = false;
+    }
+    if (sent > 0) _diag('history flushed: $sent');
+  }
+
+  /// 400/404/422 от /history — id не резолвится в каталоге мозга. Ретраить
+  /// бессмысленно: элемент надо выбросить, иначе он блокирует всю очередь.
+  bool _isPermanentHistoryError(Object err) {
+    if (err is KumaFlowBrainException) {
+      final code = err.statusCode;
+      if (code == 400 || code == 404 || code == 422) return true;
+    }
+    final s = err.toString();
+    return s.contains('(400)') ||
+        s.contains('(404)') ||
+        s.contains('track not found') ||
+        s.contains('invalid id');
   }
 
   Future<void> _flushEvents() async {
     if (!isActive ||
         _pendingEvents.isEmpty ||
+        _flushing ||
         !_canTry() ||
         isOfflineNow ||
         BrainWaveLane.instance.isWaveInFlight ||
         BrainHttpGate.instance.isBlocked) {
       return;
     }
+    _flushing = true;
     final batch = _pendingEvents.length > 50
         ? _pendingEvents.sublist(0, 50)
         : List<Map<String, dynamic>>.from(_pendingEvents);
@@ -971,12 +1219,30 @@ class KumaFlowBrainBridge extends ChangeNotifier {
           .postEvents(settings.userId, batch)
           .timeout(const Duration(seconds: 12));
       _pendingEvents.removeRange(0, batch.length);
+      _schedulePersistPending();
       _noteSuccess();
       _handleAuto(res);
+      // Сервер молча выкидывает события треков, которых нет в его каталоге
+      // (library sync устарел). Раньше это выглядело как «прослушал — в мозге
+      // пусто»: показываем в логе, чтобы причину было видно.
+      try {
+        final skipped = (res['skipped'] as num?)?.toInt() ?? 0;
+        final stored = (res['stored'] as num?)?.toInt() ?? 0;
+        if (skipped > 0) {
+          _diag('events: stored=$stored skipped=$skipped '
+              '(мозг не знает эти треки — нужен sync библиотеки)');
+        }
+      } catch (_) {}
+      if (_pendingEvents.isNotEmpty) _scheduleRetry();
     } on KumaFlowBrainSkipped catch (_) {
       // Шлюз закрылся между проверкой и запросом: батч остаётся в буфере.
-    } catch (_) {
+      _scheduleRetry();
+    } catch (e) {
       _noteFail();
+      _diag('events flush failed (${_pendingEvents.length} pending): $e');
+      _scheduleRetry();
+    } finally {
+      _flushing = false;
     }
   }
 
@@ -1060,6 +1326,10 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer.periodic(const Duration(minutes: 30), (_) {
       unawaited(_autoSyncTick());
+      // Заодно догоняем события/историю, если прошлый флаш не удался.
+      if (_pendingEvents.isNotEmpty || _pendingHistory.isNotEmpty) {
+        unawaited(_flushAll());
+      }
     });
     // Первый прогон — не сразу: даём MLService инициализироваться и
     // не конкурировать со стартом плеера.

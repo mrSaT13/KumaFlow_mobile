@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
 import '../screens/wrapped_screen.dart';
@@ -40,15 +41,86 @@ class WrappedBannerCache {
     year = null;
     plays = 0;
   }
+
+  /// Ключ «карточка итогов года просмотрена» (по году). Один и тот же у
+  /// баннера и у экрана Wrapped: посмотрел из статистики — баннер тоже ушёл.
+  static const String prefPrefix = 'wrapped_banner_dismissed_';
+
+  static String prefKey(int year) => '$prefPrefix$year';
+
+  static Future<void> markSeen(int year) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(prefKey(year), true);
+    } catch (_) {}
+  }
 }
 
 /// Промо-карточка итогов года в библиотеке: прозвище из Brain, градиент
 /// альтер-эго и переход на экран Wrapped.
-class WrappedBanner extends StatelessWidget {
+///
+/// Карточка одноразовая: после просмотра (или тапа по «×») плавно исчезает
+/// и больше не показывается для этого года. Сам экран Wrapped остаётся
+/// доступен из статистики и раздела «Итоги года».
+class WrappedBanner extends StatefulWidget {
   const WrappedBanner({super.key});
 
   @override
+  State<WrappedBanner> createState() => _WrappedBannerState();
+}
+
+class _WrappedBannerState extends State<WrappedBanner> {
+  /// Стартуем скрытыми и плавно раскрываемся, если ещё не просмотрено —
+  /// так нет «прыжка» контента при повторном входе в библиотеку.
+  bool _hidden = true;
+  bool _loaded = false;
+  String? _prefKey;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loaded) _loadState();
+  }
+
+  Future<void> _loadState() async {
+    _loaded = true;
+    final year = WrappedBannerCache.year ?? DateTime.now().year;
+    _prefKey = WrappedBannerCache.prefKey(year);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final dismissed = prefs.getBool(_prefKey!) ?? false;
+      if (!mounted) return;
+      setState(() => _hidden = dismissed);
+    } catch (_) {
+      if (mounted) setState(() => _hidden = false);
+    }
+  }
+
+  Future<void> _dismiss() async {
+    final year = WrappedBannerCache.year ?? DateTime.now().year;
+    await WrappedBannerCache.markSeen(year);
+    if (!mounted) return;
+    setState(() => _hidden = true);
+  }
+
+  Future<void> _open() async {
+    final year = WrappedBannerCache.year ?? DateTime.now().year;
+    await NavigationHelper.push(context, WrappedScreen(year: year));
+    // Плавно прячем после просмотра: экран всё равно доступен из статистики.
+    await _dismiss();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeInOutCubic,
+      alignment: Alignment.topCenter,
+      child: _hidden ? const SizedBox(width: double.infinity) : _buildCard(context),
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final year = WrappedBannerCache.year ?? DateTime.now().year;
     final hasPersona = (WrappedBannerCache.nickname ?? '').trim().isNotEmpty;
@@ -62,10 +134,7 @@ class WrappedBanner extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: () => NavigationHelper.push(
-            context,
-            WrappedScreen(year: WrappedBannerCache.year ?? year),
-          ),
+          onTap: _open,
           child: Ink(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
@@ -83,7 +152,7 @@ class WrappedBanner extends StatelessWidget {
               ],
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
               child: Row(
                 children: [
                   Container(
@@ -192,6 +261,17 @@ class WrappedBanner extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  // Одноразовость: убрать карточку до просмотра.
+                  IconButton(
+                    onPressed: _dismiss,
+                    tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Colors.white.withValues(alpha: 0.85),
                     ),
                   ),
                 ],

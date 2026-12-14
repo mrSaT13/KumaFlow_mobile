@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -65,21 +66,55 @@ class MLStore {
   Future<void> _load() async {
     try {
       final ratingsJson = await _ratingsStore.read(_prefs);
-      if (ratingsJson != null) {
-        final decoded = jsonDecode(ratingsJson) as Map<String, dynamic>;
-        _ratings = decoded.map((k, v) => MapEntry(k, TrackRating.fromJson(v as Map<String, dynamic>)));
-      }
-
       final profileJson = await _profileStore.read(_prefs);
-      if (profileJson != null) {
-        _profile = MLProfile.fromJson(jsonDecode(profileJson) as Map<String, dynamic>);
+      final historyJson = await _historyStore.read(_prefs);
+      // Декод 35k рейтингов на главном изоляте — это секунды до первого кадра
+      // (Boot: ml 8.4с). Разбираем в фоновом изоляте, объекты приезжают копией.
+      ({Map<String, TrackRating>? ratings, MLProfile? profile,
+          List<PlayEvent>? history}) parsed;
+      try {
+        parsed = await Isolate.run(() {
+          Map<String, TrackRating>? ratings;
+          if (ratingsJson != null) {
+            final decoded = jsonDecode(ratingsJson) as Map<String, dynamic>;
+            ratings = decoded.map((k, v) =>
+                MapEntry(k, TrackRating.fromJson(v as Map<String, dynamic>)));
+          }
+          MLProfile? profile;
+          if (profileJson != null) {
+            profile =
+                MLProfile.fromJson(jsonDecode(profileJson) as Map<String, dynamic>);
+          }
+          List<PlayEvent>? history;
+          if (historyJson != null) {
+            final decoded = jsonDecode(historyJson) as List;
+            history = decoded
+                .map((e) => PlayEvent.fromJson(e as Map<String, dynamic>))
+                .toList();
+          }
+          return (ratings: ratings, profile: profile, history: history);
+        });
+      } catch (e) {
+        debugPrint('[MLStore] isolate decode failed, inline: $e');
+        final decoded = ratingsJson == null
+            ? null
+            : jsonDecode(ratingsJson) as Map<String, dynamic>;
+        final profileDecoded =
+            profileJson == null ? null : jsonDecode(profileJson) as Map<String, dynamic>;
+        final historyDecoded = historyJson == null ? null : jsonDecode(historyJson) as List;
+        parsed = (
+          ratings: decoded?.map((k, v) =>
+              MapEntry(k, TrackRating.fromJson(v as Map<String, dynamic>))),
+          profile: profileDecoded == null ? null : MLProfile.fromJson(profileDecoded),
+          history: historyDecoded
+              ?.map((e) => PlayEvent.fromJson(e as Map<String, dynamic>))
+              .toList(),
+        );
       }
 
-      final historyJson = await _historyStore.read(_prefs);
-      if (historyJson != null) {
-        final decoded = jsonDecode(historyJson) as List;
-        _listeningHistory.addAll(decoded.map((e) => PlayEvent.fromJson(e as Map<String, dynamic>)));
-      }
+      if (parsed.ratings != null) _ratings = parsed.ratings!;
+      if (parsed.profile != null) _profile = parsed.profile!;
+      if (parsed.history != null) _listeningHistory.addAll(parsed.history!);
     } catch (_) {}
   }
 
@@ -109,11 +144,35 @@ class MLStore {
       final sw = Stopwatch()..start();
       // Файлы вместо prefs: prefs переписывают весь XML на каждую запись,
       // из-за чего 35k рейтингов = 42 секунды фриза.
-      await _ratingsStore.write(
-          jsonEncode(_ratings.map((k, v) => MapEntry(k, v.toJson()))));
-      await _profileStore.write(jsonEncode(_profile.toJson()));
-      await _historyStore.write(
-          jsonEncode(_listeningHistory.map((e) => e.toJson()).toList()));
+      //
+      // ВАЖНО: jsonEncode 34 892 рейтингов на главном изоляте занимал 24 с —
+      // UI не мог обработать MotionEvent 10 с и ловил ANR «Input dispatching
+      // timed out» (факт 14.12.2026 15:47). Кодируем в фоновом изоляте:
+      // снимок данных копируется, строка собирается вне UI-потока.
+      final ratings = Map<String, TrackRating>.from(_ratings);
+      final profile = _profile;
+      final history = List<PlayEvent>.from(_listeningHistory);
+      List<String> parts;
+      try {
+        parts = await Isolate.run<List<String>>(() {
+          return <String>[
+            jsonEncode(ratings.map((k, v) => MapEntry(k, v.toJson()))),
+            jsonEncode(profile.toJson()),
+            jsonEncode(history.map((e) => e.toJson()).toList()),
+          ];
+        });
+      } catch (e) {
+        // Изолят недоступен (web/ограничения) — старый путь, но не теряем данные.
+        debugPrint('[MLStore] isolate encode failed, inline: $e');
+        parts = <String>[
+          jsonEncode(ratings.map((k, v) => MapEntry(k, v.toJson()))),
+          jsonEncode(profile.toJson()),
+          jsonEncode(history.map((e) => e.toJson()).toList()),
+        ];
+      }
+      await _ratingsStore.write(parts[0]);
+      await _profileStore.write(parts[1]);
+      await _historyStore.write(parts[2]);
       sw.stop();
       if (sw.elapsedMilliseconds > 500) {
         debugPrint('[MLStore] _save took ${sw.elapsedMilliseconds}ms for ${_ratings.length} ratings');

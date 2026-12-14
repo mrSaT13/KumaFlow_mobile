@@ -35,6 +35,8 @@ import '../services/remote_control/remote_discovery.dart';
 import '../services/remote_control/remote_device.dart';
 import '../services/remote_control/remote_notify.dart';
 import '../services/subsonic_service.dart';
+import '../services/brain_mood_enrichment_service.dart';
+import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
 import 'remote_control_screen.dart';
 
 Future<AiMixService> importAiMix() async => AiMixService();
@@ -57,6 +59,39 @@ class _MainScreenState extends State<MainScreen> {
   String? _remoteToastLabel;
   Timer? _remoteToastTimer;
   final Set<String> _remoteToastShown = {};
+  // OfflineService уведомляет на каждый прогресс загрузки/скачивания.
+  // Реагируем только на реальную смену offline-флага, иначе главная
+  // перезапрашивала getAlbumList2/getRandomSongs каждые 5-6 секунд.
+  bool? _lastOfflineNotified;
+
+  /// PlayerProvider не имеет BuildContext — сообщения о недоступных треках
+  /// приходят через ValueNotifier, показываем их snackbar'ом здесь.
+  PlayerProvider? _noticePlayer;
+  String? _lastNotice;
+  DateTime _lastNoticeAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _onPlayerNotice() {
+    if (!mounted) return;
+    final msg = _noticePlayer?.userNotice.value;
+    if (msg == null || msg.isEmpty) return;
+    // Одинаковые сообщения (очередь из «мёртвых» треков) не спамим.
+    final now = DateTime.now();
+    if (msg == _lastNotice &&
+        now.difference(_lastNoticeAt) < const Duration(seconds: 4)) {
+      return;
+    }
+    _lastNotice = msg;
+    _lastNoticeAt = now;
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {}
+  }
 
   List<Widget> get _screens {
     final base = <Widget>[
@@ -87,11 +122,19 @@ class _MainScreenState extends State<MainScreen> {
   void _onOfflineChanged() {
     if (!mounted) return;
     try {
-      final lib = Provider.of<LibraryProvider>(context, listen: false);
       final off = OfflineService().isOfflineMode;
+      // Прогресс загрузок тоже шлёт notifyListeners — не дёргаем сеть зря.
+      if (_lastOfflineNotified == off) return;
+      _lastOfflineNotified = off;
+      final lib = Provider.of<LibraryProvider>(context, listen: false);
       lib.setServerOfflineMode(off);
       if (!off) {
         lib.refreshOnline();
+        // Вернулась сеть: догоняем буфер событий/истории KumaFlow Brain.
+        try {
+          Provider.of<KumaFlowBrainBridge>(context, listen: false)
+              .flushPending();
+        } catch (_) {}
       } else {
         setState(() {});
       }
@@ -190,6 +233,9 @@ class _MainScreenState extends State<MainScreen> {
     _remoteToastTimer?.cancel();
     AudiobookshelfService().enabledNotifier.removeListener(_onAbsToggled);
     try {
+      _noticePlayer?.userNotice.removeListener(_onPlayerNotice);
+    } catch (_) {}
+    try {
       OfflineService().removeListener(_onOfflineChanged);
     } catch (_) {}
     super.dispose();
@@ -201,6 +247,10 @@ class _MainScreenState extends State<MainScreen> {
 
     _checkTvMode();
     AudiobookshelfService().enabledNotifier.addListener(_onAbsToggled);
+    try {
+      _noticePlayer = Provider.of<PlayerProvider>(context, listen: false);
+      _noticePlayer!.userNotice.addListener(_onPlayerNotice);
+    } catch (_) {}
     try {
       OfflineService().addListener(_onOfflineChanged);
     } catch (_) {}
@@ -287,6 +337,7 @@ class _MainScreenState extends State<MainScreen> {
         }
       } else {
         libraryProvider.setLocalOnlyMode(false);
+        _lastOfflineNotified = widget.isOfflineMode;
         libraryProvider.setServerOfflineMode(widget.isOfflineMode);
         // Respect saved merge preference — don't force-enable on every restart
         final prefs = await SharedPreferences.getInstance();
@@ -330,6 +381,45 @@ class _MainScreenState extends State<MainScreen> {
         } catch (e) {
           debugPrint('[DailyAI] error: $e');
         }
+      });
+      // Ежедневная подтяжка настроений с мозга (best-effort, 1 раз в сутки).
+      // Онлайн локальный ML не крутится, но офлайн-волна читает songs.mood:
+      // без этого фонового прогона счётчик «Настроений с мозга» так и стоял
+      // на нуле, пока пользователь не найдёт кнопку в настройках.
+      Future.delayed(const Duration(seconds: 12), () async {
+        if (!mounted) return;
+        try {
+          final bridge =
+              Provider.of<KumaFlowBrainBridge>(context, listen: false);
+          if (!bridge.isActive || bridge.isOfflineNow) return;
+          final client = bridge.client;
+          if (client == null) return;
+          final moodSvc = BrainMoodEnrichmentService();
+          final last = await moodSvc.lastRun();
+          if (!mounted) return;
+          if (last != null &&
+              DateTime.now().difference(last) < const Duration(hours: 24)) {
+            return;
+          }
+          final lib = Provider.of<LibraryProvider>(context, listen: false);
+          final songs = lib.cachedAllSongs;
+          if (songs.isEmpty) return;
+          final ids = <String>{};
+          final queryById = <String, String>{};
+          for (final s in songs) {
+            if (s.id.startsWith('local_')) continue;
+            ids.add(s.id);
+            final q = '${s.title} ${s.artist ?? ''}'.trim();
+            if (q.isNotEmpty) queryById[s.id] = q;
+          }
+          if (ids.isEmpty) return;
+          await moodSvc.enrichDownloadedDetailed(
+            client: client,
+            downloadedIds: ids,
+            queryById: queryById,
+            maxTracks: 40,
+          );
+        } catch (_) {}
       });
     });
   }

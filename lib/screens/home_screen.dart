@@ -538,7 +538,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           '|' +
                           recommendationService.bannedArtistsKey;
 
-                      if (recommendationService.enabled && key.isNotEmpty) {
+                      // Онлайн-режим: волну строит KumaFlow Brain, и она должна
+                      // работать даже когда локальные рекомендации выключены
+                      // (телефон не грузим). Локальный пайплайн — офлайн-фолбэк.
+                      var brainWaveActive = false;
+                      try {
+                        final bridge =
+                            Provider.of<KumaFlowBrainBridge>(context,
+                                listen: false);
+                        brainWaveActive =
+                            bridge.isActive && !libraryProvider.isOfflineNow;
+                      } catch (_) {}
+
+                      if ((recommendationService.enabled || brainWaveActive) &&
+                          key.isNotEmpty) {
                         if (key != _lastRandomKey) {
                           // В офлайне — только играемое (скачанное/локальное),
                           // иначе волна генерилась из серверных треков без файлов.
@@ -569,12 +582,26 @@ class _HomeScreenState extends State<HomeScreen> {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (!mounted) return;
                             setState(() {});
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                            WidgetsBinding.instance
+                                .addPostFrameCallback((_) async {
                               if (!mounted || _lastRandomKey != waveKey) return;
-                              final myWave = mlRef.generateLocalMyWave(
-                                songs: wavePool,
-                                count: 30,
-                              );
+                              // Онлайн — приоритет KumaFlow Brain, без локального
+                              // ML-скоринга (телефон не грузим). Офлайн или без
+                              // моста — локальная волна, как раньше.
+                              List<Song>? brainSongs;
+                              if (!libraryProvider.isOfflineNow) {
+                                brainSongs = await _homeBrainWave();
+                                if (!mounted || _lastRandomKey != waveKey) {
+                                  return;
+                                }
+                              }
+                              final myWave = (brainSongs != null &&
+                                      brainSongs.isNotEmpty)
+                                  ? brainSongs
+                                  : mlRef.generateLocalMyWave(
+                                      songs: wavePool,
+                                      count: 30,
+                                    );
                               if (!mounted || _lastRandomKey != waveKey) return;
                               setState(() {
                                 _cachedMyWave = myWave;
@@ -584,6 +611,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 MixCacheService().saveHome(
                                     waveKey, const {}, const [], myWave);
                               } catch (_) {}
+                              if (!recRef.enabled) {
+                                // Онлайн без локальных рекомендаций: персоналку
+                                // и миксы не считаем (не грузим телефон), hero
+                                // уже собран из KumaFlow Brain.
+                                _cachedPersonalized = const [];
+                                _cachedMixes = const {};
+                              } else {
                               final myWaveIds = myWave.map((s) => s.id).toSet();
                               final remaining = wavePool
                                   .where((s) => !myWaveIds.contains(s.id))
@@ -630,6 +664,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 if (mixes.isEmpty) return;
                                 setState(() => _cachedMixes = mixes);
                               });
+                              }
                             });
                           });
                           // AI Mix: 12 diverse tracks under My Wave
@@ -2095,6 +2130,45 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openAlbum(BuildContext context, String albumId) {
     NavigationHelper.push(context, AlbumScreen(albumId: albumId));
+  }
+
+  /// Онлайн-волна с KumaFlow Brain для hero на главной.
+  ///
+  /// Раньше hero всегда считался локально (`generateLocalMyWave`), а сервер
+  /// отдавал только докрутку AutoDJ. Теперь онлайн приоритет у мозга:
+  /// локальная волна показывается мгновенно, а этот запрос подменяет её
+  /// серверной, когда та приходит. null = мост выкл/офлайн/пусто/ошибка.
+  Future<List<Song>?> _homeBrainWave() async {
+    try {
+      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      if (!bridge.isActive || bridge.isOfflineNow) return null;
+      final subsonic = Provider.of<SubsonicService>(context, listen: false);
+      final player = Provider.of<PlayerProvider>(context, listen: false);
+      final tracks = await bridge
+          .waveContinue(
+            queue: player.queue.map((s) => s.id).toList(),
+            currentTrackId: player.currentSong?.id,
+            count: 30,
+            settingsMap: bridge.sharedWaveSettings,
+            excludeIds: bridge.pendingExcludeIds,
+          )
+          // Hero не должен ждать 20с: не ответил за 7с — рисуем локальную.
+          .timeout(const Duration(seconds: 7));
+      if (tracks.isEmpty) return null;
+      final resolved = await KumaFlowBrainWaveResolver(subsonic)
+          .resolve(tracks, maxTracks: 35)
+          .timeout(const Duration(seconds: 15));
+      if (resolved.missing.isNotEmpty) {
+        bridge.noteMissing(resolved.missing.map((t) =>
+            (t.externalId != null && t.externalId!.isNotEmpty)
+                ? t.externalId!
+                : t.trackId));
+      }
+      final found = resolved.found.map((r) => r.song).toList();
+      return found.isEmpty ? null : found;
+    } catch (_) {
+      return null;
+    }
   }
 }
 

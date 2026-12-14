@@ -197,6 +197,10 @@ class _WrappedScreenState extends State<WrappedScreen> {
   @override
   void initState() {
     super.initState();
+    // Итоги года открыты (из баннера, статистики, пуш-уведомления) —
+    // промо-карточка в библиотеке больше не нужна. Так баннер исчезает
+    // и после просмотра через «Статистику».
+    WrappedBannerCache.markSeen(_year);
     _loadStats();
   }
 

@@ -212,34 +212,48 @@ class SyncNotificationService {
   }) async {
     if (!_ready) return;
     if (!await _ensurePermission()) return;
+    AndroidNotificationDetails details({required bool large}) =>
+        AndroidNotificationDetails(
+          channelId,
+          channelName,
+          importance: Importance.low,
+          priority: Priority.low,
+          ongoing: true,
+          autoCancel: false,
+          onlyAlertOnce: true,
+          showProgress: true,
+          maxProgress: total > 0 ? total : 1,
+          progress: done.clamp(0, total > 0 ? total : 1),
+          indeterminate: total <= 0,
+          enableVibration: false,
+          playSound: false,
+          icon: 'ic_stat_sync',
+          // Монохром в статус-бар, цветной лаунчер — крупной иконкой в шторке.
+          largeIcon:
+              large ? const DrawableResourceAndroidBitmap('ic_notif_large') : null,
+          color: _notifAccent,
+        );
     try {
-      final androidDetails = AndroidNotificationDetails(
-        channelId,
-        channelName,
-        importance: Importance.low,
-        priority: Priority.low,
-        ongoing: true,
-        autoCancel: false,
-        onlyAlertOnce: true,
-        showProgress: true,
-        maxProgress: total > 0 ? total : 1,
-        progress: done.clamp(0, total > 0 ? total : 1),
-        indeterminate: total <= 0,
-        enableVibration: false,
-        playSound: false,
-        icon: 'ic_stat_sync',
-        // Монохром в статус-бар, цветной лаунчер — крупной иконкой в шторке.
-        largeIcon: const DrawableResourceAndroidBitmap('ic_notif_large'),
-        color: _notifAccent,
-      );
       await _plugin.show(
         id: id,
         title: title,
         body: body,
-        notificationDetails: NotificationDetails(android: androidDetails),
+        notificationDetails: NotificationDetails(android: details(large: true)),
       );
     } catch (e) {
+      // invalid_large_icon на некоторых прошивках/плотностях не должен
+      // гасить само уведомление — повторяем без крупной иконки.
       debugPrint('[SyncNotif] show failed: $e');
+      try {
+        await _plugin.show(
+          id: id,
+          title: title,
+          body: body,
+          notificationDetails: NotificationDetails(android: details(large: false)),
+        );
+      } catch (e2) {
+        debugPrint('[SyncNotif] show (no large icon) failed: $e2');
+      }
     }
   }
 
@@ -252,29 +266,41 @@ class SyncNotificationService {
   }) async {
     if (!_ready) return;
     if (!await _ensurePermission()) return;
+    AndroidNotificationDetails details({required bool large}) =>
+        AndroidNotificationDetails(
+          channelId,
+          channelName,
+          importance: Importance.low,
+          priority: Priority.low,
+          ongoing: false,
+          autoCancel: true,
+          onlyAlertOnce: true,
+          enableVibration: false,
+          playSound: false,
+          icon: 'ic_stat_sync',
+          largeIcon:
+              large ? const DrawableResourceAndroidBitmap('ic_notif_large') : null,
+          color: _notifAccent,
+        );
     try {
-      final androidDetails = AndroidNotificationDetails(
-        channelId,
-        channelName,
-        importance: Importance.low,
-        priority: Priority.low,
-        ongoing: false,
-        autoCancel: true,
-        onlyAlertOnce: true,
-        enableVibration: false,
-        playSound: false,
-        icon: 'ic_stat_sync',
-        largeIcon: const DrawableResourceAndroidBitmap('ic_notif_large'),
-        color: _notifAccent,
-      );
       await _plugin.show(
         id: id,
         title: title,
         body: body,
-        notificationDetails: NotificationDetails(android: androidDetails),
+        notificationDetails: NotificationDetails(android: details(large: true)),
       );
     } catch (e) {
       debugPrint('[SyncNotif] done failed: $e');
+      try {
+        await _plugin.show(
+          id: id,
+          title: title,
+          body: body,
+          notificationDetails: NotificationDetails(android: details(large: false)),
+        );
+      } catch (e2) {
+        debugPrint('[SyncNotif] done (no large icon) failed: $e2');
+      }
     }
   }
 

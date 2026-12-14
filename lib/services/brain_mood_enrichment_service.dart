@@ -35,10 +35,17 @@ class BrainMoodEnrichmentService {
 
   static const String _kEnrichedKey = 'brain_mood_enriched_v1';
   static const String _kLastRunKey = 'brain_mood_enrich_last_v1';
-  static const String _kSkippedKey = 'brain_mood_skipped_v1';
+  // v2: в v1 лежали «пропуски» из-за того, что /api/tracks/{external_id}
+  // отвечал 404 (эндпоинт ждал только uuid) — треки блокировались на 7 дней,
+  // и настроения вечно были 0. Новый ключ игнорирует этот мусор.
+  static const String _kSkippedKey = 'brain_mood_skipped_v2';
   static const String _kMoodsKey = 'brain_mood_count_v1';
+  /// external_id (Navidrome) -> uuid трека в мозге. Резолв поиском стоит
+  /// лишний запрос, поэтому кэшируем навсегда (id в мозге не меняются).
+  static const String _kUuidMapKey = 'brain_track_uuid_map_v1';
 
   final LibraryDatabaseService _db = LibraryDatabaseService();
+  Map<String, String>? _uuidMap;
 
   /// Сколько треков обогащено суммарно (размер кэша id).
   Future<int> enrichedCount() async {
@@ -81,14 +88,18 @@ class BrainMoodEnrichmentService {
   }
 
   /// Детальный прогон: {enriched (с фичами), moods (с настроением), total}.
+  /// [queryById] — подсказки "id -> 'название исполнитель'" для резолва
+  /// external_id → uuid, если сервер не принимает external_id напрямую.
   Future<({int enriched, int moods, int total})> enrichDownloadedDetailed({
     required KumaFlowBrainClient client,
     required Set<String> downloadedIds,
+    Map<String, String>? queryById,
     int maxTracks = 150,
     void Function(int done, int total)? onProgress,
   }) async {
     if (downloadedIds.isEmpty) return (enriched: 0, moods: 0, total: 0);
     final prefs = await SharedPreferences.getInstance();
+    await _loadUuidMap();
 
     final already = <String>{};
     try {
@@ -122,7 +133,7 @@ class BrainMoodEnrichmentService {
           (i + _batchSize < queue.length) ? i + _batchSize : queue.length;
       final batch = queue.sublist(i, end);
       try {
-        final got = await _enrichBatch(client, batch);
+        final got = await _enrichBatch(client, batch, queryById);
         enriched += got.enriched;
         moods += got.moods;
       } catch (_) {}
@@ -138,6 +149,7 @@ class BrainMoodEnrichmentService {
       await prefs.setInt(_kLastRunKey, DateTime.now().millisecondsSinceEpoch);
       final p = await SharedPreferences.getInstance();
       await p.setInt(_kMoodsKey, (await moodsInDb()) );
+      await _saveUuidMap();
     } catch (_) {}
     return (enriched: enriched, moods: moods, total: queue.length);
   }
@@ -203,9 +215,11 @@ class BrainMoodEnrichmentService {
   /// Возвращает (enriched с фичами, moods с настроением).
   /// Пустые (null) уходят в skipped-кулдаун чтобы не гонять их каждый прогон.
   Future<({int enriched, int moods})> _enrichBatch(
-      KumaFlowBrainClient client, List<String> batch) async {
+      KumaFlowBrainClient client,
+      List<String> batch,
+      Map<String, String>? queryById) async {
     final results = await Future.wait(
-      batch.map((id) => _fetchOne(client, id)),
+      batch.map((id) => _fetchOne(client, id, queryById?[id])),
       eagerError: false,
     );
     final features = <String, Map<String, double?>>{};
@@ -265,10 +279,29 @@ class BrainMoodEnrichmentService {
   }
 
   Future<_BrainTrackMood?> _fetchOne(
-      KumaFlowBrainClient client, String externalId) async {
+      KumaFlowBrainClient client, String externalId, String? query) async {
     try {
-      final d = await client.getTrack(externalId).timeout(_trackTimeout);
-      if (d.isEmpty) return null;
+      // 1) Прямой запрос: новый сервер принимает external_id наравне с uuid.
+      Map<String, dynamic>? d = await _safeGetTrack(client, externalId);
+      // 2) Ранее найденный uuid из кэша (сервер без поддержки external_id).
+      if (d == null) {
+        final cached = _uuidMap?[externalId];
+        if (cached != null && cached.isNotEmpty) {
+          d = await _safeGetTrack(client, cached);
+          if (d == null) _uuidMap?.remove(externalId);
+        }
+      }
+      // 3) Резолв поиском по «название исполнитель» → uuid → фичи/настроения.
+      //    Это делает настроения работоспособными и на старом сервере, где
+      //    GET /api/tracks/{external_id} вообще не знал такого id.
+      if (d == null && query != null && query.trim().isNotEmpty) {
+        final uuid = await _resolveUuidBySearch(client, query.trim());
+        if (uuid != null && uuid != externalId) {
+          d = await _safeGetTrack(client, uuid);
+          if (d != null) (_uuidMap ??= {})[externalId] = uuid;
+        }
+      }
+      if (d == null || d.isEmpty) return null;
       // Это точно наш трек? Если сервер вернул external_id и он чужой — skip.
       try {
         final ext = (d['external_id'] ?? '').toString();
@@ -281,6 +314,83 @@ class BrainMoodEnrichmentService {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<Map<String, dynamic>?> _safeGetTrack(
+      KumaFlowBrainClient client, String? id) async {
+    if (id == null || id.trim().isEmpty) return null;
+    try {
+      return await client.getTrack(id.trim()).timeout(_trackTimeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _normText(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'''[«»"'`’()\[\],.\-–—_/]'''), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  /// Поиск uuid по «название исполнитель»: берём только совпадение и по
+  /// названию, и по исполнителю — иначе одноимённый трек чужой группы.
+  Future<String?> _resolveUuidBySearch(
+      KumaFlowBrainClient client, String query) async {
+    try {
+      final res = await client.searchTracks(query).timeout(_trackTimeout);
+      final items = (res['items'] as List?) ?? const [];
+      final q = _normText(query);
+      String? firstNameMatch;
+      for (final it in items) {
+        if (it is! Map) continue;
+        final id = (it['id'] ?? '').toString();
+        if (id.isEmpty) continue;
+        final title = _normText((it['title'] ?? '').toString());
+        if (title.isEmpty) continue;
+        if (!q.contains(title)) continue;
+        final artist = _normText((it['artist_name'] ?? '').toString());
+        if (artist.isNotEmpty && q.contains(artist)) return id;
+        firstNameMatch ??= id;
+      }
+      // Один-единственный результат по названию — доверяем ему.
+      return firstNameMatch;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadUuidMap() async {
+    if (_uuidMap != null) return;
+    _uuidMap = <String, String>{};
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString(_kUuidMapKey);
+      if (raw == null || raw.isEmpty) return;
+      final m = json.decode(raw);
+      if (m is Map) {
+        m.forEach((k, v) {
+          final key = '$k';
+          final val = '$v';
+          if (key.isNotEmpty && val.isNotEmpty) _uuidMap![key] = val;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveUuidMap() async {
+    final map = _uuidMap;
+    if (map == null) return;
+    if (map.length > _enrichedCap) {
+      // FIFO-обрезка: старые записи не критичны, id можно перерезолвить.
+      final keys = map.keys.take(map.length - _enrichedCap).toList();
+      for (final k in keys) {
+        map.remove(k);
+      }
+    }
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_kUuidMapKey, json.encode(map));
+    } catch (_) {}
   }
 
   Map<String, dynamic> _nestedFeat(Map<String, dynamic> d) {

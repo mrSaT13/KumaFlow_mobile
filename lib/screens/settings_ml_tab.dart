@@ -588,11 +588,17 @@ class _OfflineWaveCardState extends State<_OfflineWaveCard> {
     // Раньше гнали только скачанные (69) — из 1700 библиотеки это вводило
     // в заблуждение. Теперь гоним всю библиотеку (скачанные в приоритете).
     Set<String> ids;
+    Map<String, String> queryById = {};
     try {
       final lib = Provider.of<LibraryProvider>(context, listen: false);
       final all = lib.cachedAllSongs.map((s) => s.id).where((id) => !id.startsWith('local_')).toSet();
       final down = OfflineService().getDownloadedSongIds().where((id) => !id.startsWith('local_')).toSet();
       ids = {...down, ...all};
+      for (final s in lib.cachedAllSongs) {
+        if (s.id.startsWith('local_')) continue;
+        final q = '${s.title} ${s.artist ?? ''}'.trim();
+        if (q.isNotEmpty) queryById[s.id] = q;
+      }
     } catch (_) {
       ids = OfflineService().getDownloadedSongIds();
     }
@@ -611,6 +617,7 @@ class _OfflineWaveCardState extends State<_OfflineWaveCard> {
       final r = await BrainMoodEnrichmentService().enrichDownloadedDetailed(
         client: client,
         downloadedIds: ids,
+        queryById: queryById,
         maxTracks: 500,
         onProgress: (d, t) {
           if (!mounted) return;
@@ -712,9 +719,81 @@ class _OfflineWaveCardState extends State<_OfflineWaveCard> {
               style: TextStyle(
                   fontSize: 10,
                   color: isDark ? Colors.white38 : Colors.black38)),
+          const SizedBox(height: 14),
+          Divider(
+              height: 1,
+              color: isDark ? Colors.white12 : Colors.black12),
+          const SizedBox(height: 12),
+          // Полная переиндексация каталога — здесь же, рядом с настроениями:
+          // именно тут ищут «почему трек не играет / откуда старые треки».
+          Consumer<LibraryProvider>(
+            builder: (ctx, library, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        library.isSyncing ? null : () => _confirmReindex(library),
+                    icon: library.isSyncing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 16),
+                    label: Text(library.isSyncing
+                        ? 'Индексация… ${library.syncedSongs}'
+                        : 'Полная переиндексация базы'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                    'Перечитает каталог с сервера и уберёт треки, которых там '
+                    'больше нет. Без стирания кэша — быстро и безопасно. Скачанное, '
+                    'лайки и очередь не трогает.',
+                    style: TextStyle(
+                        fontSize: 10,
+                        color: isDark ? Colors.white38 : Colors.black38)),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmReindex(LibraryProvider library) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Полная переиндексация'),
+        content: const Text(
+          'Перечитает каталог с сервера и уберёт треки, которых там больше нет. '
+          'Кэш не стирается — это быстро и безопасно.\n\n'
+          'Скачанные файлы, очередь, лайки, плейлисты и настройки не затрагиваются.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Переиндексировать'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await library.forceFullResync();
+      if (!mounted) return;
+      setState(() => _status = 'Индексация завершена.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = 'Ошибка индексации: $e');
+    }
   }
 }
 

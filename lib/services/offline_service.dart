@@ -590,6 +590,28 @@ class OfflineService extends ChangeNotifier {
         }
         _noteServerResult(ok: true);
 
+        // Navidrome отдаёт удалённый трек как 200 + JSON {code:70,...}
+        // (160–200 байт). Раньше это писалось в .mp3.part, падало на сверке
+        // длины и крутило ретраи («Неполный файл: 182 из 160 байт»).
+        // Это ПОСТОЯННАЯ ошибка: трека на сервере нет — из очереди вон.
+        final respMime = response.headers.contentType?.mimeType ?? '';
+        final declaredLen = response.contentLength ?? 0;
+        final looksLikeJson = respMime.contains('json') ||
+            respMime.contains('text/') ||
+            (declaredLen > 0 && declaredLen < 600 && !respMime.startsWith('audio'));
+        if (looksLikeJson) {
+          var body = '';
+          try {
+            body = await response
+                .transform(utf8.decoder)
+                .join()
+                .timeout(const Duration(seconds: 3));
+          } catch (_) {}
+          debugPrint('[OfflineService] non-audio response $trackId '
+              '($respMime, $declaredLen b): ${body.length > 200 ? body.substring(0, 200) : body}');
+          throw StateError('Трек недоступен на сервере (удалён из библиотеки)');
+        }
+
         final mimeType = response.headers.contentType?.mimeType ?? 'audio/mpeg';
         final ext = mimeType.contains('ogg')
             ? 'ogg'

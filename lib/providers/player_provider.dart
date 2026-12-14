@@ -145,6 +145,17 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // KumaFlow Brain: опциональный best-effort мост. null = выключен.
   // Поле здесь; методы зеркала — в part player/player_brain.dart.
   dynamic _brain;
+
+  /// Разовые сообщения плеера для UI (нет контекста внутри провайдера):
+  /// «трек недоступен — пропускаю», автопропуск битого файла и т.п.
+  /// MainScreen слушает и показывает snackbar.
+  final ValueNotifier<String?> userNotice = ValueNotifier<String?>(null);
+
+  void _notifyUser(String msg) {
+    try {
+      userNotice.value = msg;
+    } catch (_) {}
+  }
   // Signal guards: one seek-back log per played track; skip-logged tracks
   // must not also count as abandoned when the next song starts.
   String? _seekBackLoggedSongId;
@@ -590,7 +601,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         msg.contains('cannot connect') ||
         msg.contains('http 404') ||
         msg.contains('http 500') ||
-        msg.contains('server error');
+        msg.contains('server error') ||
+        // ExoPlayer/just_audio: сервер отдал JSON-ошибку вместо аудио
+        // (удалённый трек, 200 + application/json) — иначе очередь висит.
+        msg.contains('source error');
   }
 
   void setLibraryProvider(LibraryProvider libraryProvider) {
@@ -1915,6 +1929,12 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _position = Duration.zero;
       _updateAndroidAuto();
       if (isLocalMissing && _queue.length > 1 && _currentIndex >= 0 && _currentIndex < _queue.length - 1) {
+        // Честно говорим, почему трек не заиграл (раньше — молча 0:00).
+        final unavailable = _isNetworkUnplayable(e) &&
+            !e.toString().contains('Local file not found');
+        _notifyUser(unavailable
+            ? '«${song.title}» недоступен — пропускаю'
+            : '«${song.title}» не найден — пропускаю');
         // Schedule skipNext after current frame to avoid re-entrancy during setAudioSource
         final nextIdx = _currentIndex + 1;
         debugPrint('[Player] auto-skipping to next track due to unplayable file (index $nextIdx)');
@@ -2856,6 +2876,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void dispose() {
     _stopNowPlayingTimer();
+    try {
+      userNotice.dispose();
+    } catch (_) {}
     _sleepTimer?.cancel();
     _sleepTimerFadeTimer?.cancel();
     _sleepTimerFadePeriodicTimer?.cancel();

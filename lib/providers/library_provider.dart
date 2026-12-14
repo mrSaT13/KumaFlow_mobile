@@ -702,6 +702,8 @@ class LibraryProvider extends ChangeNotifier {
       final seenSongIds = <String>{};
       final List<Album> allAlbums = [];
       var failedAlbumLoads = 0;
+      // Любой аборт/серия ошибок → список сервера неполный, прунинг запрещён.
+      var syncIncomplete = false;
 
       // Probe search3 support (empty query, 1 album, with offset)
       _supportsSearch3 = await _subsonicService.probeSearch3();
@@ -727,6 +729,7 @@ class LibraryProvider extends ChangeNotifier {
           notifyListeners();
         } catch (e) {
           debugPrint('Jellyfin getAllSongs failed: $e');
+          syncIncomplete = true;
         }
 
         // Still need albums for the UI
@@ -798,7 +801,10 @@ class LibraryProvider extends ChangeNotifier {
             ).timeout(const Duration(seconds: 25));
           } catch (e) {
             debugPrint('[LibrarySync] Songs page failed: $e');
-            if (++pageErrors >= 5) break;
+            if (++pageErrors >= 5) {
+              syncIncomplete = true;
+              break;
+            }
             await Future.delayed(const Duration(seconds: 2));
             continue;
           }
@@ -895,6 +901,7 @@ class LibraryProvider extends ChangeNotifier {
             await Future.delayed(Duration(milliseconds: playing ? 100 : 50));
             if (consecutiveErrors >= 10) {
               debugPrint('[LibrarySync] Too many errors — abort legacy loop to protect server');
+              syncIncomplete = true;
               break;
             }
           }
@@ -930,6 +937,41 @@ class LibraryProvider extends ChangeNotifier {
       }
 
       _cachedAllAlbums = allAlbums;
+      // Целевой прунинг призраков: сервер отдал полный список, значит всё
+      // isLocal=0, чего в нём нет, удалено с сервера. Скачанные/в очереди и
+      // песни в текущем воспроизведении не трогаем. Без прунинга такие строки
+      // жили вечно и давали «(0) Source error» при тапе.
+      if (!syncIncomplete && failedAlbumLoads == 0 && seenSongIds.isNotEmpty) {
+        try {
+          final dbCount = await _db.getSongCount();
+          // Защита от частичного ответа сервера (search3 без ошибок мог
+          // отдать меньше страниц): массово режем только если список сервера
+          // почти совпадает с кэшем. Большие расхождения — через кнопку
+          // «Полная переиндексация», а не автоматически.
+          final safeToPrune = dbCount == 0 ||
+              seenSongIds.length >= (dbCount * 0.8).floor() ||
+              (dbCount - seenSongIds.length) <= 50;
+          if (safeToPrune) {
+            final keep = <String>{};
+            try {
+              keep.addAll(OfflineService().getDownloadedSongIds());
+            } catch (_) {}
+            final removed =
+                await _db.pruneServerSongsNotIn(seenSongIds, keep: keep);
+            if (removed > 0) {
+              debugPrint('[LibrarySync] pruned $removed stale server songs');
+              _cachedAllSongs = await _db.getRandomSongsSample(limit: 800);
+              _randomSongs = _cachedAllSongs.take(50).toList();
+              notifyListeners();
+            }
+          } else {
+            debugPrint('[LibrarySync] prune skipped: server ${seenSongIds.length}'
+                ' vs db $dbCount (похоже на частичный ответ)');
+          }
+        } catch (e) {
+          debugPrint('[LibrarySync] prune failed: $e');
+        }
+      }
       // Третий заход: никакой getAllSongs после синка. Рабочий набор 800 +
       // точный счетчик из SQL. Чанки синка уже лежат в БД, прогресс шел по ходу.
       try {
@@ -1291,9 +1333,20 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   Future<void> forceFullResync() async {
-    await _db.clearServerData();
+    // Раньше кнопка стирала ВСЕ серверные строки и заново вставляла их
+    // (у этого пользователя 163k треков): минуты записи в sqflite, лок БД,
+    // просадки UI. Синк и так upsert — перечитываем каталог, а «мёртвые»
+    // строки (треки, удалённые на сервере) уберёт prune в конце синка.
     _lastCacheUpdate = null;
     _isInitialized = false;
+    // Синк уже идёт (частый случай после старта): не запускаем второй
+    // параллельно — просто дожидаемся и отдаём готовое.
+    if (_isSyncing) {
+      for (var i = 0; i < 1200 && _isSyncing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      return;
+    }
     await _refreshAllDataInBackground();
   }
 

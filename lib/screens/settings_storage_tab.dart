@@ -100,6 +100,13 @@ class _SettingsStorageTabState extends State<SettingsStorageTab> {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 16),
       children: [
+        // Переиндексация — первой: её ищут, а не настройки кэша. В простом
+        // режиме секции ниже могут оказаться за пределами первого экрана.
+        _buildSection(
+          title: 'Каталог сервера',
+          children: [_buildReindexTile()],
+        ),
+        const SizedBox(height: 24),
         _buildSection(
           title: AppLocalizations.of(context)!.sectionCacheSettings,
           children: [
@@ -715,6 +722,105 @@ class _SettingsStorageTabState extends State<SettingsStorageTab> {
           SnackBar(content: Text('Rescan failed: $e'), backgroundColor: Colors.red),
         );
       }
+    }
+  }
+
+  /// Полная переиндексация локального кэша серверного каталога:
+  /// удаляет только серверные строки (songs/albums/artists) и заново тянет
+  /// их с Navidrome. Локальные файлы, очередь, лайки и ML-профиль не трогает.
+  Widget _buildReindexTile() {
+    return Consumer<LibraryProvider>(
+      builder: (context, library, _) {
+        final syncing = library.isSyncing;
+        final total = library.totalSongsEstimate;
+        final done = library.syncedSongs;
+        final subtitle = syncing
+            ? (total > 0
+                ? 'Синхронизация: $done / $total треков…'
+                : 'Синхронизация: $done треков…')
+            : 'Убирает из кэша треки, которых больше нет на сервере';
+        return ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          leading: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFF9F0A), Color(0xFFFFB340)],
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(
+              CupertinoIcons.refresh,
+              color: Colors.white,
+              size: 16,
+            ),
+          ),
+          title: const Text(
+            'Полная переиндексация',
+            style: TextStyle(fontSize: 16),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 13,
+              color: _isDark
+                  ? AppTheme.darkSecondaryText
+                  : AppTheme.lightSecondaryText,
+            ),
+          ),
+          trailing: syncing
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(CupertinoIcons.chevron_right, size: 18),
+          enabled: !syncing,
+          onTap: syncing ? null : () => _confirmReindex(library),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmReindex(LibraryProvider library) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Полная переиндексация'),
+        content: const Text(
+          'Перечитает каталог с сервера и уберёт треки, которых там больше нет '
+          '(например, удалённые из библиотеки Navidrome). Кэш не стирается.\n\n'
+          'Скачанные файлы, очередь, лайки, плейлисты и настройки не затрагиваются.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Переиндексировать'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await library.forceFullResync();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Индексация завершена')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Ошибка индексации: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 

@@ -23,14 +23,48 @@ import java.net.URL
  */
 class WidgetCompact : AppWidgetProvider() {
 
+    /**
+     * Системный/лаунчерный апдейт (в т.ч. после ребута и когда процесс убит).
+     *
+     * Раньше рендер шёл прямо в главном потоке broadcast-приёмника и тянул
+     * обложку по сети: на слабом/занятом главном изоляте это ловило ANR
+     * (факт 14.12.2026 14:06: `Broadcast of Intent APPWIDGET_UPDATE
+     * cmp=.WidgetCompact` → am_anr → юзер закрыл приложение).
+     * Теперь: goAsync + фоновая корутина, без сети. Плейсхолдер/локальный
+     * файл — мгновенно; цветную обложку ставит updateWidget() из Flutter,
+     * когда приложение живо.
+     */
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        for (appWidgetId in appWidgetIds) {
-            renderWidget(context, appWidgetManager, appWidgetId, prefs)
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val prefs =
+                    appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                // Свой же broadcast из updateWidget(): рендер уже сделан,
+                // повторный без сети затёр бы только что поставленную обложку.
+                val now = System.currentTimeMillis()
+                val last = prefs.getLong(KEY_LAST_RENDER_MS, 0L)
+                if (now - last < 2000L) return@launch
+                for (id in ids) {
+                    renderWidget(
+                        appContext, appWidgetManager, id, prefs,
+                        allowNetwork = false
+                    )
+                }
+            } catch (_: Throwable) {
+                // Никогда не роняем приёмник: виджет — украшение, не критично.
+            } finally {
+                try {
+                    pending.finish()
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 
@@ -79,6 +113,11 @@ class WidgetCompact : AppWidgetProvider() {
         private const val KEY_ACCENT_COLOR = "widget_accent_color"
         private const val KEY_OFFLINE = "widget_offline"
 
+        /// Время последнего полного рендера из приложения. onUpdate() по
+        /// системному broadcast пропускает работу, если мы только что
+        /// отрисовали виджет сами (см. комментарий в onUpdate).
+        private const val KEY_LAST_RENDER_MS = "widget_last_render_ms"
+
         fun updateWidget(
             context: Context,
             title: String,
@@ -108,6 +147,7 @@ class WidgetCompact : AppWidgetProvider() {
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val componentName = ComponentName(context, WidgetCompact::class.java)
             val widgetIds = appWidgetManager.getAppWidgetIds(componentName)
+            prefs.edit().putLong(KEY_LAST_RENDER_MS, System.currentTimeMillis()).apply()
             for (widgetId in widgetIds) {
                 renderWidget(context, appWidgetManager, widgetId, prefs)
             }
@@ -123,7 +163,8 @@ class WidgetCompact : AppWidgetProvider() {
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
-            prefs: android.content.SharedPreferences
+            prefs: android.content.SharedPreferences,
+            allowNetwork: Boolean = true
         ) {
             val title = prefs.getString(KEY_TITLE, "No Track") ?: "No Track"
             val artist = prefs.getString(KEY_ARTIST, "") ?: ""
@@ -194,7 +235,9 @@ class WidgetCompact : AppWidgetProvider() {
                 PendingIntent.getBroadcast(context, 13, openAppIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             )
 
-            if (coverUrl != null) {
+            val isRemoteCover = coverUrl != null &&
+                (coverUrl.startsWith("http://") || coverUrl.startsWith("https://"))
+            if (coverUrl != null && (allowNetwork || !isRemoteCover)) {
                 loadCoverArt(context, coverUrl) { bitmap ->
                     try {
                         if (bitmap != null) {
@@ -240,8 +283,10 @@ class WidgetCompact : AppWidgetProvider() {
                         val imageUrl = URL(url)
                         val connection = imageUrl.openConnection() as HttpURLConnection
                         connection.doInput = true
-                        connection.connectTimeout = 8000
-                        connection.readTimeout = 8000
+                        // Виджету хватит 4с с каждой стороны: broadcast-окно
+                        // Android ~10с, 8+8с раньше могли его пересидеть.
+                        connection.connectTimeout = 4000
+                        connection.readTimeout = 4000
                         connection.instanceFollowRedirects = true
                         connection.connect()
                         val inputStream = connection.inputStream

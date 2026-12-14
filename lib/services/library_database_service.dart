@@ -336,13 +336,62 @@ class LibraryDatabaseService {
     if (songs.isEmpty) return;
     final db = await database;
     for (var i = 0; i < songs.length; i += _batchSize) {
-      final batch = db.batch();
       final end =
           (i + _batchSize < songs.length) ? i + _batchSize : songs.length;
-      for (var j = i; j < end; j++) {
+      final chunk = songs.sublist(i, end);
+      // Серверный апсерт не должен затирать локальное состояние:
+      // mood (KumaFlow Brain / офлайн-волна), дизлайки/баны и счётчики скипов
+      // живут ТОЛЬКО в sqflite. ConflictAlgorithm.replace удаляет строку и
+      // вставляет новую, поэтому без переноса эти поля обнулялись при каждом
+      // синке — «настроений 0» и слетевшие баны после рестарта.
+      final preserved = <String, Map<String, Object?>>{};
+      try {
+        // Отдельные пачки по 400: на старых Android SQLite лимит ~999
+        // подставляемых параметров на один запрос.
+        for (var q = 0; q < chunk.length; q += 400) {
+          final qEnd = (q + 400 < chunk.length) ? q + 400 : chunk.length;
+          final ids = chunk.sublist(q, qEnd).map((s) => s.id).toList();
+          final ph = List.filled(ids.length, '?').join(',');
+          final rows = await db.query(
+            'songs',
+            columns: const [
+              'id',
+              'mood',
+              'disliked',
+              'skipCount',
+              'banned',
+              'playCount',
+              'lastPlayed',
+            ],
+            where: 'id IN ($ph)',
+            whereArgs: ids,
+          );
+          for (final r in rows) {
+            preserved['${r['id']}'] = r;
+          }
+        }
+      } catch (_) {}
+      final batch = db.batch();
+      for (var j = 0; j < chunk.length; j++) {
+        final map = _songToMap(chunk[j]);
+        final old = preserved[map['id']];
+        if (old != null) {
+          map['mood'] = old['mood'];
+          map['disliked'] = old['disliked'] ?? 0;
+          map['skipCount'] = old['skipCount'] ?? 0;
+          map['banned'] = old['banned'] ?? 0;
+          // Счётчики не откатываем назад: сервер может отдавать устаревший
+          // playCount, пока локальный уже накручен прослушиваниями.
+          final oldPlays = (old['playCount'] as num?)?.toInt() ?? 0;
+          final newPlays = (map['playCount'] as num?)?.toInt() ?? 0;
+          if (oldPlays > newPlays) map['playCount'] = oldPlays;
+          final oldLast = (old['lastPlayed'] as num?)?.toInt() ?? 0;
+          final newLast = (map['lastPlayed'] as num?)?.toInt() ?? 0;
+          if (oldLast > newLast) map['lastPlayed'] = oldLast;
+        }
         batch.insert(
           'songs',
-          _songToMap(songs[j]),
+          map,
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
@@ -916,6 +965,53 @@ class LibraryDatabaseService {
     if (userRating != null) values['userRating'] = userRating;
     if (values.isEmpty) return;
     await db.update('songs', values, where: 'id = ?', whereArgs: [songId]);
+  }
+
+  /// Целевой прунинг «призраков»: серверные строки (isLocal=0), которые
+  /// есть в кэше, но которых сервер больше не отдаёт (трек удалён).
+  /// Такие id давали 404 на getSong и 200+JSON на stream → «(0) Source error».
+  ///
+  /// Безопасность: только серверные строки; [keep] — скачанные/в очереди,
+  /// их не трогаем; вызывающий обязан передать полный список сервера
+  /// (после успешного полного обхода, без абортов).
+  Future<int> pruneServerSongsNotIn(
+    Set<String> serverIds, {
+    Set<String> keep = const {},
+  }) async {
+    if (serverIds.isEmpty) return 0;
+    final db = await database;
+    final toDelete = <String>[];
+    const page = 2000;
+    // Ключевая пагинация по PRIMARY KEY (id): OFFSET на 160k строк делал
+    // каждый следующий запрос дороже предыдущего (O(n²) сканов).
+    var lastId = '';
+    while (true) {
+      final rows = await db.query(
+        'songs',
+        columns: const ['id'],
+        where: 'isLocal = 0 AND id > ?',
+        whereArgs: [lastId],
+        orderBy: 'id ASC',
+        limit: page,
+      );
+      if (rows.isEmpty) break;
+      for (final r in rows) {
+        final id = '${r['id']}';
+        lastId = id;
+        if (serverIds.contains(id) || keep.contains(id)) continue;
+        toDelete.add(id);
+      }
+      if (rows.length < page) break;
+    }
+    if (toDelete.isEmpty) return 0;
+    const chunk = 400;
+    for (var i = 0; i < toDelete.length; i += chunk) {
+      final end = (i + chunk < toDelete.length) ? i + chunk : toDelete.length;
+      final ids = toDelete.sublist(i, end);
+      final ph = List.filled(ids.length, '?').join(',');
+      await db.delete('songs', where: 'id IN ($ph)', whereArgs: ids);
+    }
+    return toDelete.length;
   }
 
   /// Поблочные апдейты: один огромный транзакционный апдейт на всю

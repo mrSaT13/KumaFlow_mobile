@@ -1,0 +1,167 @@
+name: Android Release APK
+
+# Собирает подписанный release-APK на GitHub и публикует его в Releases.
+# Триггеры:
+#   1) пуш тега вида v3.7.71 (обычный путь релиза);
+#   2) ручной запуск Actions -> "Android Release APK" -> Run workflow
+#      (версия берётся из pubspec.yaml, если поле пустое).
+#
+# Нужные secrets (Settings -> Secrets and variables -> Actions):
+#   ANDROID_KEYSTORE_BASE64   — keystore в base64 (base64 -w0 file.jks)
+#   ANDROID_KEYSTORE_PASSWORD — storePassword
+#   ANDROID_KEY_PASSWORD      — keyPassword
+#   ANDROID_KEY_ALIAS         — keyAlias
+#   COUNTLY_SERVER_URL / COUNTLY_APP_KEY — опционально (аналитика).
+#
+# ВАЖНО: версия в pubspec.yaml должна совпадать с тегом/полем версии —
+# APK внутри получает версию из pubspec, а UpdateService сравнивает её с
+# тегом релиза.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия как в pubspec.yaml (например 3.7.71). Пусто — взять из pubspec.'
+        required: false
+        type: string
+      publish:
+        description: 'Создать/обновить GitHub Release'
+        required: false
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.44.4'
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve version (tag / input / pubspec)
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          PUB=$(awk '/^version:/{print $2; exit}' pubspec.yaml | cut -d'+' -f1)
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            V="${{ github.event.inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="$PUB"
+          fi
+          echo "pubspec=$PUB requested=$V"
+          if [ "$V" != "$PUB" ]; then
+            echo "::error::Версия '$V' не совпадает с pubspec.yaml ($PUB). Обновите pubspec.yaml (version: $V+BUILD) и закоммитьте."
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Собираем KumaFlow v$V"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Prepare signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 не задан. Без него APK подпишется debug-ключом и не установится поверх release-версии."
+            exit 1
+          fi
+          if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
+            echo "::error::Не заданы ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_PASSWORD / ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/kumaflow-release.keystore
+          {
+            echo "storePassword=${ANDROID_KEYSTORE_PASSWORD}"
+            echo "keyPassword=${ANDROID_KEY_PASSWORD}"
+            echo "keyAlias=${ANDROID_KEY_ALIAS}"
+            echo "storeFile=kumaflow-release.keystore"
+          } > android/key.properties
+          echo "Keystore готов ($(wc -c < android/app/kumaflow-release.keystore) байт)"
+
+      - name: Build release APK
+        env:
+          COUNTLY_SERVER_URL: ${{ secrets.COUNTLY_SERVER_URL }}
+          COUNTLY_APP_KEY: ${{ secrets.COUNTLY_APP_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --release \
+            --dart-define=COUNTLY_SERVER_URL="${COUNTLY_SERVER_URL:-}" \
+            --dart-define=COUNTLY_APP_KEY="${COUNTLY_APP_KEY:-}"
+          ls -lh build/app/outputs/flutter-apk/
+
+      - name: Verify APK (version, ABI, signature)
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|native-code|application-label):" || true
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "SHA-256: $SHA"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kumaflow-apk-${{ steps.ver.outputs.version }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || github.event.inputs.publish != 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: KumaFlow v${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          append_body: true
+          make_latest: true
+          body: |
+            ### Android
+            - `app-release.apk` — подписанный release-APK, ставится поверх предыдущей версии.
+            - SHA-256: `${{ steps.apk.outputs.sha }}`
+
+            Обновление появится в приложении автоматически (Настройки → проверить обновления).
+          files: build/app/outputs/flutter-apk/app-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
