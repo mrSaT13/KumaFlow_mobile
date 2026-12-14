@@ -89,6 +89,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Preflight secrets (no values printed)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "ANDROID_KEYSTORE_BASE64: ${#KS} chars"
+          if [ -n "$SP" ]; then echo "ANDROID_KEYSTORE_PASSWORD: set"; else echo "ANDROID_KEYSTORE_PASSWORD: MISSING"; fi
+          if [ -n "$KP" ]; then echo "ANDROID_KEY_PASSWORD: set"; else echo "ANDROID_KEY_PASSWORD: MISSING"; fi
+          if [ -n "$KA" ]; then echo "ANDROID_KEY_ALIAS: set"; else echo "ANDROID_KEY_ALIAS: MISSING"; fi
+
       - name: Prepare signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
