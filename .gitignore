@@ -128,3 +128,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Локальные release-сборки (scripts/release_apk.ps1)
+dist/
