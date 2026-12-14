@@ -901,14 +901,25 @@ class MLService extends ChangeNotifier {
         // Boost by artist preference (id + name fallback for local files)
         if (s.artistId != null) {
           score += (_profile.preferredArtists[s.artistId] ?? 0) * 10;
-        } else if (s.artist != null) {
-          score += (_profile.preferredArtists[s.artist!] ?? 0) * 4;
+        }
+        // Имя — отдельным слагаемым, а не else: холодный старт из KumaFlow
+        // Brain приносит артистов ИМЕНАМИ (сервер не отдаёт локальные id).
+        final artistName = s.artist;
+        if (artistName != null && artistName.isNotEmpty) {
+          final byName = _profile.preferredArtists[artistName] ??
+              _profile.preferredArtists[artistName.toLowerCase()] ??
+              0;
+          score += byName * 4;
         }
 
         // Boost by genre preference — with Yandex-effective genre
         final effGenre = _effectiveGenre(s);
         if (effGenre != null) {
-          score += (_profile.preferredGenres[effGenre] ?? 0) * 5;
+          // Жанры из cold start/Brain нормализованы в lowercase — ищем и так.
+          final genreW = _profile.preferredGenres[effGenre] ??
+              _profile.preferredGenres[effGenre.toLowerCase()] ??
+              0;
+          score += genreW * 5;
           // Small bonus if enriched genre matches a top genre
           if (s.genre == null && enrich.getCachedForSong(s) != null) {
             score += 0.8;
