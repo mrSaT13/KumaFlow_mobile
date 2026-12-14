@@ -216,6 +216,7 @@ class MLService extends ChangeNotifier {
     required Map<String, double> artistWeights,
     List<String>? likedSongs,
     Map<String, String>? artistNames,
+    Iterable<String>? bannedArtists,
   }) async {
     final cleanGenres = <String>{};
     for (final g in genres) {
@@ -243,12 +244,24 @@ class MLService extends ChangeNotifier {
     }
     _scheduleSave();
 
+    // Баны из мозга (имена артистов): холодный старт из Brain приносит и их.
+    if (bannedArtists != null) {
+      for (final a in bannedArtists) {
+        final name = a.trim();
+        if (name.isEmpty) continue;
+        if (!_profile.bannedArtists.contains(name)) {
+          _profile.bannedArtists.add(name);
+        }
+      }
+    }
+
     // Mirror into the second store (PlayerProvider's MLStore).
     try {
       await _mirrorStore?.seedTaste(
         genres: cleanGenres,
         artistWeights: cleanArtists,
         likedSongs: likedSongs,
+        bannedArtists: bannedArtists,
       );
     } catch (_) {}
 

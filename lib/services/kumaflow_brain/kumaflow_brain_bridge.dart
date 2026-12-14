@@ -1314,6 +1314,78 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     }
   }
 
+  /// Холодный старт из мозга: забираем уже готовый вкус пользователя
+  /// (`GET /api/users/{id}/profile`) в локальный ML, чтобы при первом запуске
+  /// не спрашивать жанры/артистов, а сразу играть персонализированно.
+  ///
+  /// Возвращает число импортированных сигналов; 0 = мост выкл/профиль пуст.
+  /// Ошибки не бросает: локальный онбординг остаётся запасным путём.
+  Future<int> importTasteFromBrain(MLService ml) async {
+    final c = client;
+    if (c == null || isOfflineNow) return 0;
+    try {
+      final res = await c
+          .getProfile(settings.userId)
+          .timeout(const Duration(seconds: 12));
+      if (res['ok'] != true) return 0;
+
+      List<MapEntry<String, double>> _rank(Object? raw, int cap) {
+        final out = <MapEntry<String, double>>[];
+        if (raw is Map) {
+          raw.forEach((k, v) {
+            final name = '$k'.trim();
+            final w = v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+            if (name.isNotEmpty && w > 0) out.add(MapEntry(name, w));
+          });
+        }
+        out.sort((a, b) => b.value.compareTo(a.value));
+        return out.take(cap).toList();
+      }
+
+      // Жанры — имена, локальный скоринг их и так понимает.
+      final genreRank = _rank(res['preferredGenres'], 12);
+      final genres = genreRank.map((e) => e.key).toSet();
+
+      // Артисты сервер отдаёт ИМЕНАМИ (id в его базе). Локальный скоринг
+      // учитывает и имя (вес ×4) — этого хватает, пока библиотека не
+      // синхронизировалась. Шкалу нормализуем к 0.5..3.
+      final artistRank = _rank(res['preferredArtists'], 24);
+      final artistWeights = <String, double>{};
+      if (artistRank.isNotEmpty) {
+        final maxW = artistRank.first.value;
+        for (final e in artistRank) {
+          final norm = maxW > 0 ? (e.value / maxW) * 3.0 : 1.0;
+          artistWeights[e.key] = norm.clamp(0.5, 3.0);
+        }
+      }
+
+      final banned = <String>[];
+      final rawBanned = res['bannedArtists'];
+      if (rawBanned is List) {
+        for (final b in rawBanned.take(150)) {
+          final name = '$b'.trim();
+          if (name.isNotEmpty) banned.add(name);
+        }
+      }
+
+      final total = genres.length + artistWeights.length + banned.length;
+      if (total == 0) return 0;
+
+      await ml.seedTaste(
+        genres: genres,
+        artistWeights: artistWeights,
+        bannedArtists: banned,
+        artistNames: {for (final e in artistWeights.entries) e.key: e.key},
+      );
+      _diag('cold start from brain: genres=${genres.length} '
+          'artists=${artistWeights.length} bans=${banned.length}');
+      return total;
+    } catch (e) {
+      _diag('cold start import failed: $e');
+      return 0;
+    }
+  }
+
   // ---------- автосинк вкусов (как brain-autosync на ПК) ----------
   // Один прогон при активации моста + раз в сутки. Раньше синк жил только
   // на кнопке «Синхронить»: новый телефон/юзер получал recomendations,

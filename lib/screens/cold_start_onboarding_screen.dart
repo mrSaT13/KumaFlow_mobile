@@ -14,6 +14,7 @@ import '../services/subsonic_service.dart';
 import '../services/local_music_service.dart';
 import '../services/theme_service.dart';
 import '../services/ml_service.dart';
+import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
 import '../services/bpm_analyzer_service.dart';
 import '../theme/app_theme.dart';
 
@@ -59,6 +60,13 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   int _lastLocalSongCount = 0;
   bool _skipping = false;
 
+  /// Холодный старт из KumaFlow Brain: если мозг подключён (настройка в
+  /// экране сервера), забираем готовый вкус вместо выбора жанров/артистов.
+  /// null = ещё не проверяли (или мост выкл — сразу обычный онбординг).
+  bool? _brainImporting;
+  int _brainImported = 0;
+  bool _brainSkipped = false;
+
   // expand similar artists under tapped artist
   String? _expandedArtistId;
   final Map<String, List<Artist>> _similarCache = {};
@@ -73,7 +81,21 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
+    // Экран строится после логина: настройки мозга уже загружены. Если мост
+    // активен — показываем шиммер импорта, иначе сразу обычный онбординг.
+    try {
+      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      final ml = Provider.of<MLService>(context, listen: false);
+      // Только настоящий первый запуск: локальный профиль ещё пуст. Повторный
+      // вход в онбординг из настроек не должен молча подменяться мозгом.
+      final localEmpty = ml.profile.preferredGenres.isEmpty &&
+          ml.profile.preferredArtists.isEmpty;
+      _brainImporting =
+          bridge.isActive && !bridge.isOfflineNow && localEmpty;
+    } catch (_) {
+      _brainImporting = false;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startFlow());
     _genreSearch.addListener(() => setState(() {}));
     _artistSearch.addListener(_onArtistQueryChanged);
   }
@@ -113,10 +135,54 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
     }
   }
 
+  /// Первый шаг: если в настройке сервера уже подключили KumaFlow Brain —
+  /// не спрашиваем жанры/артистов, а забираем готовый вкус с мозга.
+  /// Иначе — обычный локальный холодный старт (старый путь).
+  Future<void> _startFlow() async {
+    if (_brainImporting == true) {
+      final imported = await _tryBrainColdStart();
+      if (!mounted) return;
+      if (imported) return; // markColdStartDone → AuthWrapper откроет главную
+      setState(() => _brainImporting = false);
+    }
+    await _loadData();
+  }
+
+  Future<bool> _tryBrainColdStart() async {
+    try {
+      final bridge =
+          Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      final ml = Provider.of<MLService>(context, listen: false);
+      // Настоящий первый запуск: локальный профиль пуст. Если ML не успел
+      // загрузиться — дотягиваем и перепроверяем.
+      await ml.initialize();
+      if (ml.profile.preferredGenres.isNotEmpty ||
+          ml.profile.preferredArtists.isNotEmpty) {
+        return false;
+      }
+      final n = await bridge
+          .importTasteFromBrain(ml)
+          .timeout(const Duration(seconds: 15));
+      if (!mounted || n <= 0 || _brainSkipped) return false;
+      _brainImported = n;
+      await ml.markColdStartDone();
+      return true;
+    } catch (e) {
+      debugPrint('[ColdStart] brain import failed: $e');
+      return false;
+    }
+  }
+
+  Future<void> _skipBrainColdStart() async {
+    if (!mounted) return;
+    _brainSkipped = true;
+    setState(() => _brainImporting = false);
+    await _loadData();
+  }
+
   Future<void> _loadData() async {
     if (mounted) {
-      setState(() {
-        _loading = true;
+      setState(() {        _loading = true;
         _error = null;
       });
     }
@@ -573,6 +639,7 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
   @override
   Widget build(BuildContext context) {
     final accent = _accent;
+    if (_brainImporting == true) return _buildBrainImportScreen(accent);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AppGradientBackground(
@@ -665,6 +732,67 @@ class _ColdStartOnboardingScreenState extends State<ColdStartOnboardingScreen>
                   ),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Холодный старт из мозга: пока тянем профиль — спиннер и возможность
+  /// уйти на локальный онбординг.
+  Widget _buildBrainImportScreen(Color accent) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: AppGradientBackground(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 82,
+                    height: 82,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: accent.withValues(alpha: 0.15),
+                      border: Border.all(color: accent, width: 2),
+                    ),
+                    child: const Icon(Icons.psychology_rounded,
+                        size: 40, color: Color(0xFF34C759)),
+                  ),
+                  const SizedBox(height: 22),
+                  const Text('Загружаем вкус из KumaFlow Brain',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 19, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Мозг уже знает твои жанры, артистов и баны — '
+                    'выбирать их заново не нужно.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: _isDark
+                            ? AppTheme.darkSecondaryText
+                            : AppTheme.lightSecondaryText),
+                  ),
+                  const SizedBox(height: 22),
+                  const SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  ),
+                  const SizedBox(height: 18),
+                  TextButton(
+                    onPressed: _skipBrainColdStart,
+                    child: const Text('Выбрать жанры вручную'),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

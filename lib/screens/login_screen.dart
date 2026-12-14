@@ -8,6 +8,8 @@ import '../l10n/app_localizations.dart';
 import '../models/server_config.dart';
 import '../providers/auth_provider.dart';
 import '../services/local_music_service.dart';
+import '../services/kumaflow_brain/kumaflow_brain_client.dart';
+import '../services/kumaflow_brain/kumaflow_brain_settings.dart';
 import '../services/theme_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/screen_helper.dart';
@@ -61,6 +63,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String? _loginError;
 
+  // ── KumaFlow Brain (необязательно, до холодного старта) ──────────────
+  // Если тут подключить мозг, после входа приложение не будет спрашивать
+  // жанры/артистов: холодный старт возьмётся из профиля мозга. Пропуск —
+  // обычный локальный холодный старт.
+  final _brainUrlController = TextEditingController();
+  final _brainTokenController = TextEditingController();
+  final _brainUserIdController = TextEditingController();
+  KumaFlowBrainSettings? _brainSettings;
+  bool _brainInit = false;
+  bool _brainExpanded = false;
+  bool _brainBusy = false;
+  String? _brainStatus;
+
   @override
   void initState() {
     super.initState();
@@ -70,6 +85,126 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordController.addListener(_clearError);
     _apiKeyController.addListener(_clearError);
     _profileNameController.addListener(_clearError);
+  }
+
+  /// Поля мозга заполняем из сохранённых настроек (могут догрузиться уже
+  /// после первого кадра — поэтому подписка на настройки).
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_brainInit) return;
+    _brainInit = true;
+    try {
+      final s = Provider.of<KumaFlowBrainSettings>(context, listen: false);
+      _brainSettings = s;
+      _applyBrainSettings(s);
+      s.addListener(_onBrainSettingsChanged);
+    } catch (_) {}
+  }
+
+  void _applyBrainSettings(KumaFlowBrainSettings s) {
+    if (s.baseUrl.isNotEmpty && _brainUrlController.text.isEmpty) {
+      _brainUrlController.text = s.baseUrl;
+    }
+    if (s.apiToken.isNotEmpty && _brainTokenController.text.isEmpty) {
+      _brainTokenController.text = s.apiToken;
+    }
+    if (s.userId.isNotEmpty && _brainUserIdController.text.isEmpty) {
+      _brainUserIdController.text = s.userId;
+    }
+    if (s.isActive) {
+      _brainExpanded = false;
+      _brainStatus = 'Подключён: ${s.baseUrl}';
+    }
+  }
+
+  void _onBrainSettingsChanged() {
+    if (!mounted) return;
+    final s = _brainSettings;
+    if (s == null) return;
+    if (s.isActive && !_brainBusy) {
+      setState(() => _applyBrainSettings(s));
+    }
+  }
+
+  Future<void> _connectBrain() async {
+    final s = _brainSettings;
+    if (s == null || _brainBusy) return;
+    final url = _brainUrlController.text.trim();
+    if (url.isEmpty) {
+      setState(() => _brainStatus = 'Укажи URL KumaFlow Brain');
+      return;
+    }
+    final normUrl = (url.startsWith('http://') || url.startsWith('https://'))
+        ? url
+        : 'http://$url';
+    setState(() {
+      _brainBusy = true;
+      _brainStatus = 'Проверяем сервер…';
+    });
+    try {
+      await s.setBaseUrl(normUrl);
+      await s.setApiToken(_brainTokenController.text.trim());
+      final c = KumaFlowBrainClient(s.normalizedBaseUrl,
+          authToken: s.apiToken);
+      final ok = await c.ping().timeout(const Duration(seconds: 8));
+      if (!ok) {
+        throw KumaFlowBrainException('сервер не ответил: $url');
+      }
+      var id = _brainUserIdController.text.trim();
+      if (id.isEmpty) id = s.userId.trim();
+      if (id.isEmpty) {
+        // Раз мозг знает сервер, user_id обычно резолвится по тем же
+        // логину/паролю, что введены для Navidrome выше.
+        final u = _usernameController.text.trim();
+        final p = _passwordController.text;
+        final apiKey = _apiKeyController.text.trim();
+        if (u.isEmpty || (p.isEmpty && apiKey.isEmpty)) {
+          throw KumaFlowBrainException(
+              'впиши логин/пароль сервера выше или user_id');
+        }
+        final res = await c
+            .byCredentials(u, p.isNotEmpty ? p : apiKey)
+            .timeout(const Duration(seconds: 10));
+        final user = res['user'];
+        id = ((user is Map ? (user['id'] ?? user['user_id']) : res['user_id'])
+                    ?.toString() ??
+                '')
+            .trim();
+        if (id.isEmpty) {
+          throw KumaFlowBrainException('мозг не вернул user_id');
+        }
+        await s.setUser(id, u);
+        _brainUserIdController.text = id;
+      } else {
+        await s.setUser(id, _usernameController.text.trim());
+      }
+      // Профиль должен читаться — холодный старт строим именно из него.
+      var hasTaste = true;
+      try {
+        final prof = await c
+            .getProfile(id)
+            .timeout(const Duration(seconds: 10));
+        final g = prof['preferredGenres'];
+        final a = prof['preferredArtists'];
+        hasTaste = prof['ok'] == true &&
+            ((g is Map && g.isNotEmpty) || (a is Map && a.isNotEmpty));
+      } catch (_) {
+        hasTaste = false;
+      }
+      await s.setEnabled(true);
+      if (!mounted) return;
+      setState(() {
+        _brainStatus = hasTaste
+            ? 'Подключено. Холодный старт возьмём из мозга.'
+            : 'Подключено, но профиль мозга пока пуст — холодный старт локальный.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _brainStatus = 'Ошибка: $e');
+    } finally {
+      if (mounted) setState(() => _brainBusy = false);
+    }
   }
 
   void _clearError() {
@@ -247,6 +382,130 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  /// Необязательная карточка KumaFlow Brain в первичной настройке сервера.
+  /// Подключил — после входа холодный старт придёт из мозга; пропустил —
+  /// обычный локальный онбординг.
+  Widget _buildBrainCard(ThemeData theme) {
+    final s = _brainSettings;
+    final active = s?.isActive == true;
+    final isDark = theme.brightness == Brightness.dark;
+    final secondary =
+        isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: active
+              ? const Color(0xFF34C759).withValues(alpha: 0.55)
+              : (isDark ? AppTheme.darkDivider : AppTheme.lightDivider),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _brainExpanded = !_brainExpanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Row(
+              children: [
+                Icon(Icons.psychology_rounded,
+                    size: 20,
+                    color: active ? const Color(0xFF34C759) : secondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('KumaFlow Brain',
+                          style: TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(
+                        active
+                            ? 'Подключён: ${s?.baseUrl ?? ''}'
+                            : 'Необязательно: холодный старт из мозга, без выбора жанров',
+                        style: TextStyle(fontSize: 11, color: secondary),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_brainBusy)
+                  const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  Icon(_brainExpanded
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.chevron_down),
+              ],
+            ),
+          ),
+          if (_brainExpanded) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _brainUrlController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'URL KumaFlow Brain',
+                hintText: 'http://192.168.1.10:3030',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _brainTokenController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Токен (BRAIN_API_TOKEN, если задан)',
+                hintText: 'пусто = без auth, доверенная сеть',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _brainUserIdController,
+              decoration: const InputDecoration(
+                labelText: 'user_id (необязательно — найдём по логину)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _brainBusy ? null : _connectBrain,
+                icon: const Icon(CupertinoIcons.link, size: 16),
+                label: Text(active ? 'Переподключить' : 'Подключить мозг'),
+              ),
+            ),
+            if (_brainStatus != null) ...[
+              const SizedBox(height: 6),
+              Text(_brainStatus!,
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: _brainStatus!.startsWith('Ошибка')
+                          ? Colors.redAccent
+                          : secondary)),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              'Логин/пароль берём из полей сервера выше. Пропустишь этот блок — '
+              'холодный старт останется локальным, как раньше.',
+              style: TextStyle(fontSize: 10, color: secondary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _serverController.removeListener(_clearError);
@@ -260,6 +519,12 @@ class _LoginScreenState extends State<LoginScreen> {
     _apiKeyController.dispose();
     _profileNameController.dispose();
     _clientCertPasswordController.dispose();
+    try {
+      _brainSettings?.removeListener(_onBrainSettingsChanged);
+    } catch (_) {}
+    _brainUrlController.dispose();
+    _brainTokenController.dispose();
+    _brainUserIdController.dispose();
     _serverFocusNode.dispose();
     _usernameFocusNode.dispose();
     _passwordFocusNode.dispose();
@@ -1165,6 +1430,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 24),
 
                   _buildErrorCard(theme),
+
+                  if (_serverFamily != 'local' && _serverFamily != 'youtube') ...[
+                    const SizedBox(height: 12),
+                    _buildBrainCard(theme),
+                  ],
+
+                  const SizedBox(height: 16),
 
                   SizedBox(
                     width: double.infinity,

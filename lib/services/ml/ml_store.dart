@@ -334,6 +334,7 @@ class MLStore {
     required Set<String> genres,
     required Map<String, double> artistWeights,
     List<String>? likedSongs,
+    Iterable<String>? bannedArtists,
   }) async {
     for (final g in genres) {
       final key = g.trim().toLowerCase();
@@ -349,6 +350,15 @@ class MLStore {
       for (final id in likedSongs) {
         if (!_profile.likedSongs.contains(id)) _profile.likedSongs.add(id);
         _profile.dislikedSongs.remove(id);
+      }
+    }
+    if (bannedArtists != null) {
+      for (final a in bannedArtists) {
+        final name = a.trim();
+        if (name.isEmpty) continue;
+        if (!_profile.bannedArtists.contains(name)) {
+          _profile.bannedArtists.add(name);
+        }
       }
     }
     _save();
