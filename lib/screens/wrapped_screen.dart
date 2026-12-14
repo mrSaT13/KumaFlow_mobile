@@ -5,10 +5,10 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../l10n/app_localizations.dart';
 import '../models/models.dart';
-import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../services/subsonic_service.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
+import '../services/ml_service.dart';
 import '../services/wave_identity.dart';
 import '../widgets/wrapped_banner.dart';
 import '../widgets/wrapped_share_card.dart';
@@ -161,6 +161,15 @@ class WrappedYearStats {
   int get fullDays => displayMinutes > 0 ? displayMinutes ~/ 1440 : 0;
 }
 
+/// Строка локальной статистики устройства: трек + число прослушиваний.
+class _DeviceTrack {
+  final String title;
+  final String artist;
+  final int plays;
+  final String id;
+  const _DeviceTrack(this.title, this.artist, this.plays, this.id);
+}
+
 class WrappedScreen extends StatefulWidget {
   /// Год итогов. Приходит из уведомления/кнопки; null = текущий.
   final int? year;
@@ -200,8 +209,6 @@ class _WrappedScreenState extends State<WrappedScreen> {
   Future<void> _loadStats() async {
     setState(() => _isLoading = true);
 
-    final library = context.read<LibraryProvider>();
-    final subsonic = context.read<SubsonicService>();
     final bridge = context.read<KumaFlowBrainBridge>();
 
     // Сначала — итоги из мозга (реальные прослушивания + комментарий LLM).
@@ -246,31 +253,104 @@ class _WrappedScreenState extends State<WrappedScreen> {
       return;
     }
 
-    // Фолбэк: локальная библиотека (если мозг выключен или данных нет).
+    // Фолбэк — ТОЛЬКО личные данные этого устройства (ML-профиль).
+    //
+    // Раньше здесь брался `library.randomSongs` и считалось «сколько треков
+    // артиста в выборке библиотеки». Пользователь видел «976 прослушиваний
+    // BTS» — это было число треков в фонотеке (и playCount аккаунта, под
+    // которым ходит сканер), то есть статистика «по всем», а не его. Обложки
+    // при этом резолвились search3-запросами на каждый трек (в логах — по
+    // запросу в секунду).
     try {
-      final allSongs = library.randomSongs;
-
-      if (allSongs.isEmpty) {
-        setState(() {
-          _isLoading = false;
-          _stats = _emptyStats(_year);
-        });
-        return;
-      }
-
-      final stats = _computeStats(allSongs, subsonic);
-      _stats = stats;
-      _applyPersonaColor(stats);
-      _cacheForBanner(stats);
-
-      if (stats.topArtists.isNotEmpty) {
-        await _extractDominantColors(stats.topArtists, subsonic);
+      final deviceStats = _statsFromDevice();
+      if (deviceStats != null && deviceStats.totalPlayCount > 0) {
+        _stats = deviceStats;
+        _applyPersonaColor(deviceStats);
+        _cacheForBanner(deviceStats);
+      } else {
+        // Данных нет ни у мозга, ни на устройстве — честно говорим об этом,
+        // а не показываем чужую/библиотечную статистику.
+        _stats = _emptyStats(_year);
       }
     } catch (e) {
-      debugPrint('[Wrapped] Error loading stats: $e');
+      debugPrint('[Wrapped] Error loading device stats: $e');
       _stats = _emptyStats(_year);
     }
     if (mounted) setState(() => _isLoading = false);
+  }
+
+  /// Личная статистика по ML-профилю устройства (прослушивания, лайки).
+  ///
+  /// Это данные конкретного пользователя на этом телефоне, а не фонотека:
+  /// `playCount` здесь — сколько раз трек реально играли. Времени в минутах
+  /// и месяцев тут нет, поэтому `hasTimeData` выключаем, а пиковый час
+  /// считаем по часам из профиля, если они есть.
+  WrappedYearStats? _statsFromDevice() {
+    final ml = MLService();
+    final ratings =
+        ml.ratings.values.where((r) => r.playCount > 0).toList();
+    if (ratings.isEmpty) return null;
+
+    final unknown = AppLocalizations.of(context)!.wrappedUnknownArtist;
+    final artistPlays = <String, int>{};
+    final artistTopTrack = <String, String>{};
+    final rows = <_DeviceTrack>[];
+
+    for (final r in ratings) {
+      final artist = (r.artist ?? '').trim().isEmpty
+          ? unknown
+          : r.artist!.trim();
+      final title = (r.title ?? '').trim().isEmpty ? r.songId : r.title!.trim();
+      artistPlays[artist] = (artistPlays[artist] ?? 0) + r.playCount;
+      artistTopTrack.putIfAbsent(artist, () => title);
+      rows.add(_DeviceTrack(title, artist, r.playCount, r.songId));
+    }
+
+    final topArtists = (artistPlays.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value)))
+        .take(5)
+        .map((e) => WrappedEntry(
+              artist: e.key,
+              playCount: e.value,
+              topTracks: [
+                if (artistTopTrack[e.key] != null) artistTopTrack[e.key]!
+              ],
+            ))
+        .toList();
+
+    rows.sort((a, b) => b.plays.compareTo(a.plays));
+    final topTracks = rows
+        .take(10)
+        .map((t) => WrappedTrack(
+              Song(id: t.id, title: t.title, artist: t.artist),
+              t.plays,
+            ))
+        .toList();
+
+    final totalPlays = ratings.fold<int>(0, (s, r) => s + r.playCount);
+    // Уникальные дни — по датам последнего прослушивания (точнее нет).
+    final lastDates = <String>{};
+    for (final r in ratings) {
+      final lp = r.lastPlayed;
+      if (lp != null) lastDates.add(lp.toIso8601String().substring(0, 10));
+    }
+
+    return WrappedYearStats(
+      year: _year,
+      topArtists: topArtists,
+      topTracks: topTracks,
+      topGenres: const [],
+      totalListeningSeconds: 0,
+      uniqueTrackCount: ratings.length,
+      totalPlayCount: totalPlays,
+      mostActiveDay: '—',
+      mostActiveMonth: '—',
+      activeDays: lastDates.length,
+      peakHour: -1,
+      fromBrain: false,
+      basis: 'device',
+      hasTimeData: false,
+    );
   }
 
   /// Разбирает ответ `/api/me/year` в обоих форматах:
@@ -438,117 +518,6 @@ class _WrappedScreenState extends State<WrappedScreen> {
   }
 
   /// Локальный фолбэк, когда Brain выключен: подбор по главному жанру.
-  WrappedPersona _localPersona(List<MapEntry<String, int>> genres) {
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final g = genres.isEmpty ? '' : genres.first.key.toLowerCase();
-    const table = <String, List<String>>{
-      'techno|house|electronic|edm|dance|trance|disco|synth|rave|electro': [
-        'Зажигатель танцпола',
-        'Dancefloor Igniter',
-        'Твоя энергия превращает любой плейлист в вечеринку.',
-        'Your energy turns any playlist into a party.',
-        '🕺',
-        '#FF6D00',
-        '#FFD600',
-      ],
-      'rock|metal|punk|grunge|alternative|hardcore': [
-        'Рок-бунтарь',
-        'Rock Rebel',
-        'Гитарный напор и никаких компромиссов.',
-        'Guitar-driven and uncompromising.',
-        '🎸',
-        '#D32F2F',
-        '#7B1FA2',
-      ],
-      'hip|rap|trap|drill|grime': [
-        'Хип-хоп рассказчик',
-        'Hip-Hop Storyteller',
-        'Ритм, панчи и истории на повтор.',
-        'Rhythm, punchlines and stories on repeat.',
-        '🎤',
-        '#6A1B9A',
-        '#FFB300',
-      ],
-      'jazz|blues|soul|funk|r&b|rnb': [
-        'Соул-романтик',
-        'Soul Romantic',
-        'Тёплый грув и бархатный вечер.',
-        'Warm groove and a velvet evening.',
-        '🎷',
-        '#4E342E',
-        '#FFB74D',
-      ],
-      'classical|orchestra|opera|piano|baroque': [
-        'Классический эстет',
-        'Classical Aesthete',
-        'Большая форма, глубина и тишина между нотами.',
-        'Big form, depth and silence between notes.',
-        '🎻',
-        '#263238',
-        '#90A4AE',
-      ],
-      'indie|folk|acoustic|country': [
-        'Инди-мечтатель',
-        'Indie Dreamer',
-        'Тёплые акустические истории и свой мир.',
-        'Warm acoustic stories and a world of your own.',
-        '🌿',
-        '#1B5E20',
-        '#81C784',
-      ],
-      'ambient|chill|lofi|lo-fi|sleep|downtempo': [
-        'Ночной созерцатель',
-        'Night Contemplator',
-        'Тихие текстуры для мыслей и темноты.',
-        'Quiet textures for thoughts and the dark.',
-        '🌙',
-        '#1A237E',
-        '#7986CB',
-      ],
-      'reggae|ska|latin|salsa|afro': [
-        'Солнечный волновод',
-        'Sunny Wave Rider',
-        'Ритм, который греет даже зимой.',
-        'A rhythm that warms you even in winter.',
-        '🌴',
-        '#F57F17',
-        '#00C853',
-      ],
-      'pop|k-pop|j-pop': [
-        'Поп-звезда',
-        'Pop Star',
-        'Хиты, припевы и настроение на максимум.',
-        'Hooks, choruses and maximum mood.',
-        '✨',
-        '#E91E63',
-        '#FF80AB',
-      ],
-    };
-    for (final entry in table.entries) {
-      if (entry.key.split('|').any((k) => g.contains(k))) {
-        final v = entry.value;
-        return WrappedPersona(
-          nickname: ru ? v[0] : v[1],
-          description: ru ? v[2] : v[3],
-          tagline: ru ? 'Ваше музыкальное альтер-эго' : 'Your musical alter ego',
-          emoji: v[4],
-          colors: [
-            _hexColor(v[5]) ?? const Color(0xFF1DB954),
-            _hexColor(v[6]) ?? const Color(0xFF0D47A1),
-          ],
-        );
-      }
-    }
-    return WrappedPersona(
-      nickname: ru ? 'Музыкальный путешественник' : 'Musical Wanderer',
-      description: ru
-          ? 'Жанры меняются, а вкус остаётся твоим.'
-          : 'Genres change, your taste stays yours.',
-      tagline: ru ? 'Ваше музыкальное альтер-эго' : 'Your musical alter ego',
-      emoji: '🎵',
-      colors: const [Color(0xFF1DB954), Color(0xFF0D47A1)],
-    );
-  }
 
   int _asInt(dynamic value) {
     if (value is int) return value;
@@ -844,9 +813,10 @@ class _WrappedScreenState extends State<WrappedScreen> {
       l10n.wrappedPlays(s.totalPlayCount),
       if (s.topArtists.isNotEmpty) s.topArtists.first.artist,
     ].join(' · ');
-    // Честная подпись: если точных дат мало, это счётчики плееров.
-    final note =
-        s.basis == 'all_time' ? l10n.wrappedFromCounters : '';
+    // Честная подпись: откуда взяты цифры.
+    final note = s.basis == 'all_time'
+        ? l10n.wrappedFromCounters
+        : (s.basis == 'device' ? 'по этому устройству' : '');
     return make(
       label: l10n.wrappedStatsTitle,
       headline: '${s.totalPlayCount}',
@@ -908,172 +878,6 @@ class _WrappedScreenState extends State<WrappedScreen> {
       mostActiveDay: '—',
       mostActiveMonth: '—',
     );
-  }
-
-  WrappedYearStats _computeStats(List<Song> songs, SubsonicService subsonic) {
-    final year = _year;
-    final yearSongs = songs;
-
-    // Top artists
-    final artistCounts = <String, int>{};
-    final artistTracks = <String, List<String>>{};
-    final artistIds = <String, String?>{};
-    final artistCovers = <String, String?>{};
-
-    final unknownArtist = AppLocalizations.of(context)!.wrappedUnknownArtist;
-    for (final song in yearSongs) {
-      final artist = song.artist ?? unknownArtist;
-      artistCounts[artist] = (artistCounts[artist] ?? 0) + 1;
-      artistIds[artist] = song.artistId;
-      artistCovers[artist] = song.coverArt;
-      artistTracks.putIfAbsent(artist, () => []).add(song.title);
-    }
-
-    final sortedArtists = artistCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    final topArtists = sortedArtists.take(5).map((e) {
-      final tracks = artistTracks[e.key] ?? [];
-      return WrappedEntry(
-        artist: e.key,
-        artistId: artistIds[e.key],
-        playCount: e.value,
-        coverArt: artistCovers[e.key],
-        topTracks: tracks.take(3).toList(),
-      );
-    }).toList();
-
-    // Top tracks
-    final trackCounts = <String, MapEntry<Song, int>>{};
-    for (final song in yearSongs) {
-      final key = song.id;
-      if (trackCounts.containsKey(key)) {
-        final prev = trackCounts[key]!;
-        trackCounts[key] = MapEntry(prev.key, prev.value + 1);
-      } else {
-        trackCounts[key] = MapEntry(song, 1);
-      }
-    }
-
-    final sortedTracks = trackCounts.values.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    final topTracks =
-        sortedTracks.take(10).map((e) => WrappedTrack(e.key, e.value)).toList();
-
-    // Top genres
-    final genreCounts = <String, int>{};
-    for (final song in yearSongs) {
-      final genre = song.genre ?? 'Other';
-      genreCounts[genre] = (genreCounts[genre] ?? 0) + 1;
-    }
-    final sortedGenres = genreCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final topGenres = sortedGenres.take(5).toList();
-
-    // Total listening time
-    int totalSeconds = 0;
-    for (final song in yearSongs) {
-      totalSeconds += song.duration ?? 240;
-    }
-    final totalListening = totalSeconds;
-
-    // Unique tracks
-    final uniqueIds = <String>{};
-    for (final song in yearSongs) {
-      uniqueIds.add(song.id);
-    }
-
-    // Most active day/month (simulated from created dates)
-    final dayCounts = <int, int>{};
-    final monthCounts = <int, int>{};
-
-    for (final song in yearSongs) {
-      if (song.created != null) {
-        final dt = song.created!;
-        final weekday = dt.weekday - 1;
-        dayCounts[weekday] = (dayCounts[weekday] ?? 0) + 1;
-        final month = dt.month - 1;
-        monthCounts[month] = (monthCounts[month] ?? 0) + 1;
-      }
-    }
-
-    String mostActiveDay = '—';
-    String mostActiveMonth = '—';
-
-    if (dayCounts.isNotEmpty) {
-      final topDay = dayCounts.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      mostActiveDay = _weekdayLabel(topDay.first.key);
-    }
-
-    if (monthCounts.isNotEmpty) {
-      final topMonth = monthCounts.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      mostActiveMonth = _monthName(topMonth.first.key + 1);
-    }
-
-    final monthEntries = monthCounts.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    final topMonths = monthEntries
-        .map((e) => MapEntry(_monthName(e.key + 1), e.value))
-        .toList();
-
-    return WrappedYearStats(
-      year: year,
-      topArtists: topArtists,
-      topTracks: topTracks,
-      topGenres: topGenres,
-      totalListeningSeconds: totalListening,
-      uniqueTrackCount: uniqueIds.length,
-      totalPlayCount: yearSongs.length,
-      mostActiveDay: mostActiveDay,
-      mostActiveMonth: mostActiveMonth,
-      minutes: totalListening ~/ 60,
-      activeDays: monthCounts.length,
-      topMonths: topMonths,
-      persona: _localPersona(topGenres),
-    );
-  }
-
-  Future<void> _extractDominantColors(
-    List<WrappedEntry> artists,
-    SubsonicService subsonic,
-  ) async {
-    for (final artist in artists) {
-      if (artist.coverArt != null) {
-        final url = subsonic.getCoverArtUrl(artist.coverArt, size: 100);
-        if (url.isNotEmpty) {
-          try {
-            final palette = await _extractColorFromNetwork(url);
-            if (palette != null && mounted) {
-              setState(() => _artistColors[artist.artist] = palette);
-            }
-          } catch (_) {}
-        }
-      }
-    }
-    if (mounted && _artistColors.isNotEmpty) {
-      final firstColor = _artistColors.values.first;
-      setState(() => _dominantColor = firstColor);
-    }
-  }
-
-  Future<Color?> _extractColorFromNetwork(String url) async {
-    try {
-      final provider = CachedNetworkImageProvider(url);
-      final imageStream = provider.resolve(const ImageConfiguration());
-      final completer = <Color?>[null];
-
-      imageStream.addListener(ImageStreamListener((info, _) {
-        completer[0] = const Color(0xFF1DB954);
-      }));
-
-      await Future.delayed(const Duration(seconds: 2));
-      return completer[0];
-    } catch (_) {
-      return null;
-    }
   }
 
   @override
@@ -1741,17 +1545,17 @@ class _WrappedScreenState extends State<WrappedScreen> {
               ],
             ),
           ),
+          // Артист №1: корона вместо обрезанного текста («в…» читалось как
+          // баг вёрстки — на деле это был недописанный бейдж).
           if (rank == 1)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: color.withAlpha(30),
-                borderRadius: BorderRadius.circular(12),
+                shape: BoxShape.circle,
               ),
-              child: Text(
-                'в…',
-                style: TextStyle(color: color, fontSize: 14),
-              ),
+              child: Icon(Icons.emoji_events_rounded, color: color, size: 18),
             ),
         ],
       ),
