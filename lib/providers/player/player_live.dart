@@ -89,7 +89,8 @@ extension PlayerLive on PlayerProvider {
             deviceName: _liveDeviceName,
             paused: !_isPlaying,
             isWave: qIsWave ? true : null,
-            playlistName: qName);
+            playlistName: qName,
+            radioSeed: _radioSeedLabel);
       } else {
         b.publishQueueThrottled(ids, cur,
             positionSec: posSec,
@@ -98,7 +99,8 @@ extension PlayerLive on PlayerProvider {
             deviceName: _liveDeviceName,
             paused: !_isPlaying,
             isWave: qIsWave ? true : null,
-            playlistName: qName);
+            playlistName: qName,
+            radioSeed: _radioSeedLabel);
       }
     } catch (_) {}
   }

@@ -297,6 +297,9 @@ extension PlayerSources on PlayerProvider {
   /// caching so the audio is ready when the crossfade point is reached.
   void _preloadNextTracks() {
     if (_queue.isEmpty || _currentIndex < 0) return;
+    // Подкасты играются одним источником (без gapless-окна) — preload в
+    // _preloadedSources не будет использован, только лишний трафик.
+    if (_isPodcastSong(_currentSong)) return;
     // Не сносим всё: оставляем источники следующих 2 треков (они ещё
     // пригодятся), удаляем только дальние/устаревшие.
     final keep = <String>{};
@@ -328,46 +331,72 @@ extension PlayerSources on PlayerProvider {
     // When jukebox mode is active, the server handles playback.
     if (_jukeboxService.enabled) return;
     try {
-      if (_gaplessEnabled && _queue.isNotEmpty) {
+      if (_gaplessEnabled && _queue.isNotEmpty && !_isPodcastSong(_currentSong)) {
         await _buildAndSetConcatenatingSource(initialIndex: _currentIndex);
       } else {
+        final cur = _currentSong!;
         final String playUrl;
-        if (_currentSong!.isLocal == true && _currentSong!.path != null) {
-          playUrl = Uri.file(_currentSong!.path!).toString();
+        if (_isPodcastSong(cur)) {
+          // Podcast: remote URL или локальный кэш скачанного эпизода.
+          final cleanId = cur.id.replaceFirst('podcast:', '');
+          final podPath = _offlineService.getPodcastLocalPath(cleanId,
+                  audioUrl: cur.path) ??
+              _offlineService.getPodcastLocalPath(cur.id, audioUrl: cur.path);
+          if (podPath != null) {
+            playUrl = Uri.file(podPath).toString();
+          } else if (cur.path != null &&
+              (cur.path!.startsWith('http://') ||
+                  cur.path!.startsWith('https://'))) {
+            playUrl = cur.path!;
+          } else if (cur.isLocal == true && cur.path != null) {
+            playUrl = Uri.file(cur.path!).toString();
+          } else {
+            playUrl = await _multiServerResolver.resolveStreamUrl(cur);
+          }
+        } else if (cur.isLocal == true && cur.path != null) {
+          playUrl = Uri.file(cur.path!).toString();
         } else {
-          final offlinePath =
-              _offlineService.getLocalPath(_currentSong!.queueKey) ??
-                  _offlineService.getLocalPath(_currentSong!.id);
+          final offlinePath = _offlineService.getLocalPath(cur.queueKey) ??
+              _offlineService.getLocalPath(cur.id);
           if (offlinePath != null) {
             playUrl = 'file://$offlinePath';
           } else {
-            playUrl =
-                await _multiServerResolver.resolveStreamUrl(_currentSong!);
+            playUrl = await _multiServerResolver.resolveStreamUrl(cur);
           }
         }
-        if (_currentSong!.isLocal == true ||
-            _offlineService.getLocalPath(_currentSong!.queueKey) != null ||
-            _offlineService.getLocalPath(_currentSong!.id) != null) {
+        // Как в playSong: подкасты и локальные файлы — напрямую setUrl,
+        // остальные стримы — через LockCachingAudioSource.
+        if (playUrl.startsWith('file://') || _isPodcastSong(cur)) {
           await _audioPlayer.setUrl(playUrl);
         } else {
           final cacheDir = await getTemporaryDirectory();
-          final cacheFile = File(
-            '${cacheDir.path}/${_streamCacheName(_currentSong!)}',
-          );
+          final cacheFile = File('${cacheDir.path}/${_streamCacheName(cur)}');
           // ignore: experimental_member_use
           await _audioPlayer.setAudioSource(
             // ignore: experimental_member_use
             LockCachingAudioSource(
               Uri.parse(playUrl),
               cacheFile: cacheFile,
-              tag: _currentSong!.queueKey,
+              tag: cur.queueKey,
             ),
           );
         }
       }
-      // Seek to the restored position after the source is loaded
+      // Seek to the restored position after the source is loaded.
+      // Ограничиваем позицию: за длиной источника ExoPlayer бросает
+      // IllegalSeekPositionException (для клипованных глав — вне клипа).
       if (_position.inMilliseconds > 0) {
-        await _audioPlayer.seek(_position);
+        final maxPos = _audioPlayer.duration;
+        final target = (maxPos != null &&
+                maxPos > Duration.zero &&
+                _position > maxPos)
+            ? maxPos
+            : _position;
+        try {
+          await _audioPlayer.seek(target);
+        } catch (e) {
+          debugPrint('Restore seek failed: $e');
+        }
       }
     } catch (e) {
       debugPrint('Error preparing current song after restore: $e');

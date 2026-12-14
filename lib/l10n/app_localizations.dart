@@ -3759,6 +3759,456 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get continueLabel;
+
+  /// Wrapped screen header with the year
+  ///
+  /// In en, this message translates to:
+  /// **'{year} Wrapped'**
+  String wrappedTitle(int year);
+
+  /// Title on the Wrapped intro page
+  ///
+  /// In en, this message translates to:
+  /// **'Your KumaFlow Wrapped'**
+  String get wrappedIntroTitle;
+
+  /// Number of songs played in the year
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No songs played} one{{count} song played} other{{count} songs played}}'**
+  String wrappedSongsPlayed(int count);
+
+  /// Hint on the Wrapped intro page
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe up to explore'**
+  String get wrappedSwipeUp;
+
+  /// Badge for draft year recap
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get wrappedDraftBadge;
+
+  /// Notice about draft recap on the intro page
+  ///
+  /// In en, this message translates to:
+  /// **'Draft · final recap after December 24'**
+  String get wrappedDraftNotice;
+
+  /// Explanation for an empty draft recap
+  ///
+  /// In en, this message translates to:
+  /// **'The draft is based on your current history. Final numbers will refresh automatically after December 24.'**
+  String get wrappedDraftBody;
+
+  /// Empty state title while the recap is being prepared
+  ///
+  /// In en, this message translates to:
+  /// **'Your recap is still being prepared'**
+  String get wrappedPreparing;
+
+  /// Empty state title when there is no listening data
+  ///
+  /// In en, this message translates to:
+  /// **'No plays yet'**
+  String get wrappedNoPlays;
+
+  /// Empty state body when there is no listening data
+  ///
+  /// In en, this message translates to:
+  /// **'Listen to some music — your stats will appear automatically.'**
+  String get wrappedNoPlaysBody;
+
+  /// Back button label in Wrapped
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get wrappedBack;
+
+  /// Top artists page title
+  ///
+  /// In en, this message translates to:
+  /// **'TOP ARTISTS'**
+  String get wrappedTopArtists;
+
+  /// Top artists page subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'Your most played artists of {year}'**
+  String wrappedTopArtistsSubtitle(int year);
+
+  /// Top tracks page title
+  ///
+  /// In en, this message translates to:
+  /// **'TOP TRACKS'**
+  String get wrappedTopTracks;
+
+  /// Top tracks page subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'Your most played tracks of {year}'**
+  String wrappedTopTracksSubtitle(int year);
+
+  /// Top genres page title
+  ///
+  /// In en, this message translates to:
+  /// **'TOP GENRES'**
+  String get wrappedTopGenres;
+
+  /// Top genres page subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'What you listened to most'**
+  String get wrappedTopGenresSubtitle;
+
+  /// Empty state for genres
+  ///
+  /// In en, this message translates to:
+  /// **'No genre data available'**
+  String get wrappedNoGenres;
+
+  /// Top months page title
+  ///
+  /// In en, this message translates to:
+  /// **'TOP MONTHS'**
+  String get wrappedTopMonths;
+
+  /// Top months page subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'Your year month by month'**
+  String get wrappedTopMonthsSubtitle;
+
+  /// Play count label
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{no plays} one{{count} play} other{{count} plays}}'**
+  String wrappedPlays(int count);
+
+  /// Stats page title
+  ///
+  /// In en, this message translates to:
+  /// **'YOUR STATS'**
+  String get wrappedStatsTitle;
+
+  /// Stats page subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'The full picture of your {year}'**
+  String wrappedStatsSubtitle(int year);
+
+  /// Listening time stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Listening Time'**
+  String get wrappedListeningTime;
+
+  /// Songs played stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Songs Played'**
+  String get wrappedSongsPlayedLabel;
+
+  /// Unique tracks stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Unique Tracks'**
+  String get wrappedUniqueTracks;
+
+  /// Top artists stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Top Artists'**
+  String get wrappedTopArtistsLabel;
+
+  /// Most active day stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Most Active Day'**
+  String get wrappedMostActiveDay;
+
+  /// Most active month stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Most Active Month'**
+  String get wrappedMostActiveMonth;
+
+  /// Active days stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Active Days'**
+  String get wrappedActiveDays;
+
+  /// Peak listening hour stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Peak Hour'**
+  String get wrappedPeakHour;
+
+  /// Discoveries stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Discoveries'**
+  String get wrappedDiscoveries;
+
+  /// New likes stat label
+  ///
+  /// In en, this message translates to:
+  /// **'New Likes'**
+  String get wrappedNewLikes;
+
+  /// Skips stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Skips'**
+  String get wrappedSkips;
+
+  /// Replays stat label
+  ///
+  /// In en, this message translates to:
+  /// **'Replays'**
+  String get wrappedReplays;
+
+  /// Story page title
+  ///
+  /// In en, this message translates to:
+  /// **'YOUR YEAR IN WORDS'**
+  String get wrappedStoryTitle;
+
+  /// Story page subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'KumaFlow Brain about your {year}'**
+  String wrappedStorySubtitle(int year);
+
+  /// Footer when the story was generated by an LLM
+  ///
+  /// In en, this message translates to:
+  /// **'Generated by KumaFlow Brain'**
+  String get wrappedStoryGeneratedBy;
+
+  /// Footer when the comment is a template based on numbers
+  ///
+  /// In en, this message translates to:
+  /// **'Built from your listening numbers'**
+  String get wrappedStoryByNumbers;
+
+  /// Button to generate an LLM comment
+  ///
+  /// In en, this message translates to:
+  /// **'Get an LLM comment'**
+  String get wrappedStoryGenerate;
+
+  /// Generating state for the LLM comment button
+  ///
+  /// In en, this message translates to:
+  /// **'Generating…'**
+  String get wrappedStoryGenerating;
+
+  /// Error shown when the year comment request fails
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t get the comment. Try again later.'**
+  String get wrappedStoryFailed;
+
+  /// Summary page title
+  ///
+  /// In en, this message translates to:
+  /// **'Your year in music'**
+  String get wrappedSummaryTitle;
+
+  /// Summary label for songs played
+  ///
+  /// In en, this message translates to:
+  /// **'songs played'**
+  String get wrappedSummarySongs;
+
+  /// Summary label for listening time
+  ///
+  /// In en, this message translates to:
+  /// **'listening time'**
+  String get wrappedSummaryListening;
+
+  /// Summary label for unique tracks
+  ///
+  /// In en, this message translates to:
+  /// **'unique tracks'**
+  String get wrappedSummaryUnique;
+
+  /// Summary label for the top artist
+  ///
+  /// In en, this message translates to:
+  /// **'Your #1 artist'**
+  String get wrappedSummaryTopArtist;
+
+  /// Footer on the summary page
+  ///
+  /// In en, this message translates to:
+  /// **'Made with KumaFlow'**
+  String get wrappedMadeWith;
+
+  /// Fallback artist name
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown artist'**
+  String get wrappedUnknownArtist;
+
+  /// Listening time with hours and minutes
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h {minutes} min'**
+  String wrappedHoursMinutes(int hours, int minutes);
+
+  /// Listening time in minutes
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String wrappedMinutesOnly(int minutes);
+
+  /// Listening time in days and hours
+  ///
+  /// In en, this message translates to:
+  /// **'{days} d {hours} h'**
+  String wrappedDaysHours(int days, int hours);
+
+  /// Listening time in hours
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h'**
+  String wrappedHoursOnly(int hours);
+
+  /// Label above the music alter ego card
+  ///
+  /// In en, this message translates to:
+  /// **'Your alter ego'**
+  String get wrappedPersonaLabel;
+
+  /// Share card label for the top artist
+  ///
+  /// In en, this message translates to:
+  /// **'Artist of the year'**
+  String get wrappedOfTheYearArtist;
+
+  /// Share card label for the top track
+  ///
+  /// In en, this message translates to:
+  /// **'Track of the year'**
+  String get wrappedOfTheYearTrack;
+
+  /// Share card label for the top genre
+  ///
+  /// In en, this message translates to:
+  /// **'Genre of the year'**
+  String get wrappedOfTheYearGenre;
+
+  /// Share button label in Wrapped
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get wrappedShare;
+
+  /// Error when sharing Wrapped fails
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t share. Try again.'**
+  String get wrappedShareFailed;
+
+  /// Share sheet subject for Wrapped
+  ///
+  /// In en, this message translates to:
+  /// **'My {year} in music'**
+  String wrappedShareSubject(int year);
+
+  /// Text sent together with the Wrapped image
+  ///
+  /// In en, this message translates to:
+  /// **'My {year} in music: {plays} plays, #1 artist — {artist}. KumaFlow'**
+  String wrappedShareText(int year, int plays, String artist);
+
+  /// Footer on the shared Wrapped card
+  ///
+  /// In en, this message translates to:
+  /// **'KumaFlow · {year} in review'**
+  String wrappedShareCardFooter(int year);
+
+  /// Small label on the Wrapped banner in Library
+  ///
+  /// In en, this message translates to:
+  /// **'Year in review'**
+  String get wrappedBannerLabel;
+
+  /// Subtitle when no persona is cached
+  ///
+  /// In en, this message translates to:
+  /// **'A whole year of music in one story'**
+  String get wrappedBannerFallback;
+
+  /// Call to action on the Wrapped banner
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get wrappedBannerCta;
+
+  /// CTA on the last Wrapped slide
+  ///
+  /// In en, this message translates to:
+  /// **'Play my wave'**
+  String get wrappedPlayMyWave;
+
+  /// Discoveries slide title
+  ///
+  /// In en, this message translates to:
+  /// **'DISCOVERIES'**
+  String get wrappedDiscoveriesTitle;
+
+  /// Discoveries slide subtitle
+  ///
+  /// In en, this message translates to:
+  /// **'new tracks this year'**
+  String get wrappedDiscoveriesNew;
+
+  /// How many library tracks were never played
+  ///
+  /// In en, this message translates to:
+  /// **'{count} more library tracks you have not played'**
+  String wrappedDiscoveriesUnheard(int count);
+
+  /// Minutes converted to full days
+  ///
+  /// In en, this message translates to:
+  /// **'That is {days} full days of music'**
+  String wrappedFullDaysInMusic(int days);
+
+  /// Busiest month label on the year map
+  ///
+  /// In en, this message translates to:
+  /// **'Your peak — {month}, {plays}'**
+  String wrappedMonthPeak(String month, String plays);
+
+  /// Total plays under the year map
+  ///
+  /// In en, this message translates to:
+  /// **'Total for the year: {plays}'**
+  String wrappedYearTotal(String plays);
+
+  /// Note when numbers come from player counters
+  ///
+  /// In en, this message translates to:
+  /// **'from player counters'**
+  String get wrappedFromCounters;
+
+  /// Explains why hour/month data is hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Hour-by-hour and monthly breakdowns need exact play dates — they are still being collected'**
+  String get wrappedTimeDataMissing;
+
+  /// Tracks the user kept skipping
+  ///
+  /// In en, this message translates to:
+  /// **'{count} you kept skipping — second chance'**
+  String wrappedAbandonedSecondChance(int count);
 }
 
 class _AppLocalizationsDelegate

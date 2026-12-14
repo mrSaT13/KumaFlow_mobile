@@ -74,8 +74,19 @@ class KumaFlowAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> skipToPrevious() => onSkipPrevious?.call() ?? Future.value();
 
   @override
-  Future<void> seek(Duration position) =>
-      onSeekTo?.call(position) ?? _player.seek(position);
+  Future<void> seek(Duration position) async {
+    final handler = onSeekTo;
+    if (handler != null) {
+      await handler(position);
+      return;
+    }
+    // Seek не должен валить background-сервис при позиции вне источника.
+    try {
+      await _player.seek(position);
+    } catch (e) {
+      debugPrint('[AudioHandler] seek failed: $e');
+    }
+  }
 
   @override
   Future<void> click([MediaButton button = MediaButton.media]) async {

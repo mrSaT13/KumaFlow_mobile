@@ -34,7 +34,9 @@ class KumaFlowBrainClient {
               },
             ));
 
-  String get _b => baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+  String get _b => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
 
   Future<Map<String, dynamic>> _get(String path,
       [Map<String, dynamic>? query, Duration? receiveTimeout]) async {
@@ -141,8 +143,7 @@ class KumaFlowBrainClient {
   /// removed[{kind, key, aux, deleted_at}], server_now}.
   /// kind: ban = разбан (key=artist_name, aux=artist_external_id),
   /// like/dislike = снятие оценки (key=external_id трека).
-  Future<Map<String, dynamic>> syncToMobile(String userId,
-      {String? since}) {
+  Future<Map<String, dynamic>> syncToMobile(String userId, {String? since}) {
     return _get('/api/users/$userId/sync-to-mobile', {
       if (since != null && since.trim().isNotEmpty) 'since': since.trim(),
     });
@@ -154,7 +155,8 @@ class KumaFlowBrainClient {
   }
 
   Future<Map<String, dynamic>> rate(String userId, String trackId, bool? like) {
-    return _post('/api/users/$userId/rate', {'track_id': trackId, 'like': like});
+    return _post(
+        '/api/users/$userId/rate', {'track_id': trackId, 'like': like});
   }
 
   /// Баны по Navidrome-ID (v0.2.9): шлём пару {artist_name, artist_id} где есть ID.
@@ -232,26 +234,31 @@ class KumaFlowBrainClient {
         {'track_id': trackId, 'played_at': playedAtIso});
   }
 
-  Future<Map<String, dynamic>> getProfile(String userId) => _get('/api/users/$userId/profile');
+  Future<Map<String, dynamic>> getProfile(String userId) =>
+      _get('/api/users/$userId/profile');
 
   Future<Map<String, dynamic>> getHistory(String userId,
       {int limit = 50, int offset = 0}) {
-    return _get('/api/users/$userId/history', {'limit': limit, 'offset': offset});
+    return _get(
+        '/api/users/$userId/history', {'limit': limit, 'offset': offset});
   }
 
   Future<Map<String, dynamic>> getRecentEvents(String userId) =>
       _get('/api/users/$userId/recent-events');
 
-  Future<Map<String, dynamic>> getWrapped(String userId, {int? year, int? month}) {
+  Future<Map<String, dynamic>> getWrapped(String userId,
+      {int? year, int? month}) {
     return _get('/api/users/$userId/wrapped',
         {if (year != null) 'year': year, if (month != null) 'month': month});
   }
 
   // ---------- year in review (нативная страница «Итоги года») ----------
-  Future<Map<String, dynamic>> getYearSummary({int? year, String? userId}) {
+  Future<Map<String, dynamic>> getYearSummary(
+      {int? year, String? userId, String? lang}) {
     return _get('/api/me/year', {
       if (year != null) 'year': year,
       if (userId != null && userId.isNotEmpty) 'user_id': userId,
+      if (lang != null && lang.isNotEmpty) 'lang': lang,
     });
   }
 
@@ -279,7 +286,8 @@ class KumaFlowBrainClient {
       _get('/api/users/$userId/activity', {if (year != null) 'year': year});
 
   // ---------- vault (opt-in, Fernet, TASTE_VAULT_KEY на сервере) ----------
-  Future<Map<String, dynamic>> getVault(String userId) => _get('/api/users/$userId/vault');
+  Future<Map<String, dynamic>> getVault(String userId) =>
+      _get('/api/users/$userId/vault');
 
   Future<Map<String, dynamic>> postVault(String userId, String password) =>
       _post('/api/users/$userId/vault', {'password': password});
@@ -355,7 +363,8 @@ class KumaFlowBrainClient {
       if (positionSec != null) 'position_sec': positionSec,
       if (durationSec != null) 'duration_sec': durationSec,
       if (device != null && device.isNotEmpty) 'device': device,
-      if (deviceName != null && deviceName.isNotEmpty) 'device_name': deviceName,
+      if (deviceName != null && deviceName.isNotEmpty)
+        'device_name': deviceName,
       'paused': paused,
       if (isWave != null) 'is_wave': isWave,
       if (playlistName != null && playlistName.isNotEmpty)
@@ -405,13 +414,18 @@ class KumaFlowBrainClient {
     return _post('/api/wave/seed', {
       'user_id': userId,
       'kind': kind,
-      if (artistName != null && artistName.isNotEmpty) 'artist_name': artistName,
+      if (artistName != null && artistName.isNotEmpty)
+        'artist_name': artistName,
       if (trackId != null && trackId.isNotEmpty) 'track_id': trackId,
     });
   }
 
   Future<Map<String, dynamic>> waveSeedGet(String userId) =>
       _get('/api/wave/seed', {'user_id': userId});
+
+  /// Сброс сида радио: DELETE /api/wave/seed?user_id=...
+  Future<Map<String, dynamic>> waveSeedClear(String userId) =>
+      _delete('/api/wave/seed?user_id=${Uri.encodeQueryComponent(userId)}');
 
   // ---------- wave options (каталог занятий/характера/языков, ff5249d v0.2.8) ----------
   /// Канон опций волны для плеера: activities[{code,label,hint}],
@@ -440,7 +454,8 @@ class KumaFlowBrainClient {
       'offset': offset < 0 ? 0 : offset,
     };
     if (mood != null) {
-      var m = mood.trim().toLowerCase().replaceAll(RegExp(r'["%_\\]'), '').trim();
+      var m =
+          mood.trim().toLowerCase().replaceAll(RegExp(r'["%_\\]'), '').trim();
       if (m.length > 64) m = m.substring(0, 64).trim();
       if (m.isNotEmpty) q['mood'] = m;
     }
@@ -504,7 +519,8 @@ class KumaFlowBrainClient {
   Future<Map<String, dynamic>> sonarStatus() => _get('/api/sonar/');
 
   /// Запуск снятия отпечатков библиотеки (нужен admin-токен мозга).
-  Future<Map<String, dynamic>> sonarEnroll({int limit = 0, bool force = false}) =>
+  Future<Map<String, dynamic>> sonarEnroll(
+          {int limit = 0, bool force = false}) =>
       _post('/api/sonar/enroll?limit=$limit&force=$force');
 
   /// POST /api/sonar/recognize (multipart, поле audio, запись ~10с).
@@ -528,6 +544,7 @@ class KumaFlowBrainClient {
       throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
     }
   }
+
   // ---------- now-playing (read-only: что играет + next-N с reason) ----------
   /// GET /api/now-playing?user_id&n&offset&seed
   /// -> {playing{external_id,track_id,...}, next[{track_id,title,artist_name,
@@ -560,10 +577,10 @@ class KumaFlowBrainClient {
           },
           const Duration(seconds: 25));
 
-  Future<Map<String, dynamic>> unreadCount({String? userId}) =>
-      _get('/api/notifications/unread-count',
-          {if (userId != null) 'user_id': userId},
-          const Duration(seconds: 15));
+  Future<Map<String, dynamic>> unreadCount({String? userId}) => _get(
+      '/api/notifications/unread-count',
+      {if (userId != null) 'user_id': userId},
+      const Duration(seconds: 15));
 
   Future<Map<String, dynamic>> markRead(String notifId) =>
       _post('/api/notifications/$notifId/read');
@@ -597,14 +614,14 @@ class KumaFlowBrainClient {
   }
 
   String coverUrl(String trackId, {int size = 300}) {
-    final t = (authToken != null && authToken!.isNotEmpty) ? '&token=$authToken' : '';
+    final t =
+        (authToken != null && authToken!.isNotEmpty) ? '&token=$authToken' : '';
     return '$_b/api/covers/track/$trackId?size=$size$t';
   }
 
   /// Прогрев кеша обложек пачками (серверный POST /api/covers/prefetch).
   Future<Map<String, dynamic>> prefetchCovers(List<String> trackIds,
       {int size = 300}) {
-    return _post('/api/covers/prefetch',
-        {'track_ids': trackIds, 'size': size});
+    return _post('/api/covers/prefetch', {'track_ids': trackIds, 'size': size});
   }
 }

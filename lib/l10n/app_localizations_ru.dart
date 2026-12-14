@@ -2017,4 +2017,298 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get continueLabel => 'Продолжить';
+
+  @override
+  String wrappedTitle(int year) {
+    return '$year — итоги года';
+  }
+
+  @override
+  String get wrappedIntroTitle => 'Твои итоги в KumaFlow';
+
+  @override
+  String wrappedSongsPlayed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count прослушивания',
+      many: '$count прослушиваний',
+      few: '$count прослушивания',
+      one: '$count прослушивание',
+      zero: 'Ни одной песни',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wrappedSwipeUp => 'Свайпни вверх, чтобы смотреть';
+
+  @override
+  String get wrappedDraftBadge => 'Черновик';
+
+  @override
+  String get wrappedDraftNotice =>
+      'Черновик · финальные итоги после 24 декабря';
+
+  @override
+  String get wrappedDraftBody =>
+      'Черновик собран по текущей истории. Финальные итоги появятся после 24 декабря — цифры обновятся сами.';
+
+  @override
+  String get wrappedPreparing => 'Итоги года ещё готовятся';
+
+  @override
+  String get wrappedNoPlays => 'Пока нет прослушиваний';
+
+  @override
+  String get wrappedNoPlaysBody =>
+      'Слушай музыку — статистика появится автоматически.';
+
+  @override
+  String get wrappedBack => 'Назад';
+
+  @override
+  String get wrappedTopArtists => 'ТОП АРТИСТОВ';
+
+  @override
+  String wrappedTopArtistsSubtitle(int year) {
+    return 'Твои самые прослушиваемые артисты за $year';
+  }
+
+  @override
+  String get wrappedTopTracks => 'ТОП ТРЕКОВ';
+
+  @override
+  String wrappedTopTracksSubtitle(int year) {
+    return 'Твои самые прослушиваемые треки за $year';
+  }
+
+  @override
+  String get wrappedTopGenres => 'ТОП ЖАНРОВ';
+
+  @override
+  String get wrappedTopGenresSubtitle => 'Что ты слушал чаще всего';
+
+  @override
+  String get wrappedNoGenres => 'Нет данных о жанрах';
+
+  @override
+  String get wrappedTopMonths => 'ТОП МЕСЯЦЕВ';
+
+  @override
+  String get wrappedTopMonthsSubtitle => 'Твой год по месяцам';
+
+  @override
+  String wrappedPlays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count прослушивания',
+      many: '$count прослушиваний',
+      few: '$count прослушивания',
+      one: '$count прослушивание',
+      zero: 'нет прослушиваний',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wrappedStatsTitle => 'ТВОЯ СТАТИСТИКА';
+
+  @override
+  String wrappedStatsSubtitle(int year) {
+    return 'Полная картина твоего $year года';
+  }
+
+  @override
+  String get wrappedListeningTime => 'Время в музыке';
+
+  @override
+  String get wrappedSongsPlayedLabel => 'Прослушано песен';
+
+  @override
+  String get wrappedUniqueTracks => 'Уникальных треков';
+
+  @override
+  String get wrappedTopArtistsLabel => 'Топ артистов';
+
+  @override
+  String get wrappedMostActiveDay => 'Активный день';
+
+  @override
+  String get wrappedMostActiveMonth => 'Активный месяц';
+
+  @override
+  String get wrappedActiveDays => 'Дней с музыкой';
+
+  @override
+  String get wrappedPeakHour => 'Пиковый час';
+
+  @override
+  String get wrappedDiscoveries => 'Открытия';
+
+  @override
+  String get wrappedNewLikes => 'Новые лайки';
+
+  @override
+  String get wrappedSkips => 'Пропуски';
+
+  @override
+  String get wrappedReplays => 'Повторы';
+
+  @override
+  String get wrappedStoryTitle => 'ТВОЙ ГОД В СЛОВАХ';
+
+  @override
+  String wrappedStorySubtitle(int year) {
+    return 'KumaFlow Brain о твоём $year годе';
+  }
+
+  @override
+  String get wrappedStoryGeneratedBy => 'Сгенерировано KumaFlow Brain';
+
+  @override
+  String get wrappedStoryByNumbers => 'Собрано по твоим цифрам';
+
+  @override
+  String get wrappedStoryGenerate => 'Получить комментарий LLM';
+
+  @override
+  String get wrappedStoryGenerating => 'Генерируем…';
+
+  @override
+  String get wrappedStoryFailed =>
+      'Не удалось получить комментарий. Попробуй позже.';
+
+  @override
+  String get wrappedSummaryTitle => 'Твой год в музыке';
+
+  @override
+  String get wrappedSummarySongs => 'прослушано песен';
+
+  @override
+  String get wrappedSummaryListening => 'время в музыке';
+
+  @override
+  String get wrappedSummaryUnique => 'уникальных треков';
+
+  @override
+  String get wrappedSummaryTopArtist => 'Твой артист №1';
+
+  @override
+  String get wrappedMadeWith => 'Сделано в KumaFlow';
+
+  @override
+  String get wrappedUnknownArtist => 'Неизвестный артист';
+
+  @override
+  String wrappedHoursMinutes(int hours, int minutes) {
+    return '$hours ч $minutes мин';
+  }
+
+  @override
+  String wrappedMinutesOnly(int minutes) {
+    return '$minutes мин';
+  }
+
+  @override
+  String wrappedDaysHours(int days, int hours) {
+    return '$days д $hours ч';
+  }
+
+  @override
+  String wrappedHoursOnly(int hours) {
+    return '$hours ч';
+  }
+
+  @override
+  String get wrappedPersonaLabel => 'Твоё альтер-эго';
+
+  @override
+  String get wrappedOfTheYearArtist => 'Артист года';
+
+  @override
+  String get wrappedOfTheYearTrack => 'Трек года';
+
+  @override
+  String get wrappedOfTheYearGenre => 'Жанр года';
+
+  @override
+  String get wrappedShare => 'Поделиться';
+
+  @override
+  String get wrappedShareFailed => 'Не удалось поделиться. Попробуй ещё раз.';
+
+  @override
+  String wrappedShareSubject(int year) {
+    return 'Мои итоги $year в музыке';
+  }
+
+  @override
+  String wrappedShareText(int year, int plays, String artist) {
+    return 'Мои итоги $year в музыке: $plays прослушиваний, артист №1 — $artist. KumaFlow';
+  }
+
+  @override
+  String wrappedShareCardFooter(int year) {
+    return 'KumaFlow · итоги $year';
+  }
+
+  @override
+  String get wrappedBannerLabel => 'Итоги года';
+
+  @override
+  String get wrappedBannerFallback => 'Целый год музыки в одной истории';
+
+  @override
+  String get wrappedBannerCta => 'Открыть';
+
+  @override
+  String get wrappedPlayMyWave => 'Включить мою волну';
+
+  @override
+  String get wrappedDiscoveriesTitle => 'ОТКРЫТИЯ ГОДА';
+
+  @override
+  String get wrappedDiscoveriesNew => 'новых треков в этом году';
+
+  @override
+  String wrappedDiscoveriesUnheard(int count) {
+    return 'Ещё $count треков библиотеки ты не включал';
+  }
+
+  @override
+  String wrappedFullDaysInMusic(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: 'полных дня',
+      many: 'полных дней',
+      few: 'полных дня',
+      one: 'полный день',
+    );
+    return 'Это $days $_temp0 в музыке';
+  }
+
+  @override
+  String wrappedMonthPeak(String month, String plays) {
+    return 'Твой пик — $month, $plays';
+  }
+
+  @override
+  String wrappedYearTotal(String plays) {
+    return 'Всего за год: $plays';
+  }
+
+  @override
+  String get wrappedFromCounters => 'по счётчикам плееров';
+
+  @override
+  String get wrappedTimeDataMissing =>
+      'Разбивка по часам и месяцам требует точных дат прослушиваний — они ещё собираются';
+
+  @override
+  String wrappedAbandonedSecondChance(int count) {
+    return '$count бросал — второй шанс';
+  }
 }

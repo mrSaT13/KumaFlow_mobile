@@ -3637,17 +3637,31 @@ class _ProgressBarState extends State<_ProgressBar> {
   }
 
   void _updateProgressFromPosition(Offset localPosition, double width) {
-    final newProgress = (localPosition.dx / width).clamp(0.0, 1.0);
+    if (!width.isFinite || width <= 0) return;
+    final ratio = localPosition.dx / width;
+    final newProgress = ratio.isFinite ? ratio.clamp(0.0, 1.0) : 0.0;
     setState(() => _dragValue = newProgress);
+  }
+
+  /// Безопасно превращает x-координату в прогресс 0..1.
+  /// Деление на нулевую ширину давало NaN/Infinity, а `.round()` ниже —
+  /// исключение прямо во время перетаскивания (вылет плеера).
+  double _progressFromPosition(Offset localPosition, double width) {
+    if (!width.isFinite || width <= 0) return 0.0;
+    final ratio = localPosition.dx / width;
+    return ratio.isFinite ? ratio.clamp(0.0, 1.0) : 0.0;
   }
 
   @override
   Widget build(BuildContext context) {
     final showDragValue = _isDragging || _waitingForSeek;
-    final displayProgress = showDragValue ? _dragValue : widget.progress;
-    final displayPosition = showDragValue
+    final rawProgress = showDragValue ? _dragValue : widget.progress;
+    final displayProgress =
+        rawProgress.isFinite ? rawProgress.clamp(0.0, 1.0) : 0.0;
+    final durationMs = widget.duration.inMilliseconds;
+    final displayPosition = showDragValue && durationMs > 0
         ? Duration(
-            milliseconds: (_dragValue * widget.duration.inMilliseconds).round(),
+            milliseconds: (displayProgress * durationMs).round(),
           )
         : widget.position;
 
@@ -3679,15 +3693,20 @@ class _ProgressBarState extends State<_ProgressBar> {
                   );
                 },
                 onHorizontalDragEnd: (details) {
-                  context.read<PlayerProvider>().seekToProgress(_dragValue);
+                  final progress = _dragValue.isFinite
+                      ? _dragValue.clamp(0.0, 1.0)
+                      : widget.progress;
+                  context.read<PlayerProvider>().seekToProgress(progress);
                   setState(() {
                     _isDragging = false;
                     _waitingForSeek = true;
                   });
                 },
                 onTapDown: (details) {
-                  final newProgress =
-                      (details.localPosition.dx / trackWidth).clamp(0.0, 1.0);
+                  final newProgress = _progressFromPosition(
+                    details.localPosition,
+                    trackWidth,
+                  );
                   setState(() {
                     _dragValue = newProgress;
                     _waitingForSeek = true;

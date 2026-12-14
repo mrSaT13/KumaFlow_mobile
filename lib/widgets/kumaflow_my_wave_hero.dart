@@ -88,6 +88,9 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
   KumaFlowBrainResume? _resume;
   bool _resumeLoading = false;
 
+  // Капсула «волна по …»: сид с мозга (долгая память) или локальный.
+  WaveSeed? _seed;
+
   // Пульс hero в такт: только кэш (БД/память, без вычисления — без лагов).
   double _beatBpm = 120;
   double _beatEnergy = 0.5;
@@ -204,6 +207,52 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
     });
   }
 
+  /// Сид радио: сначала пробуем мозг (капсула живёт на всех устройствах),
+  /// фолбэк — локальный my-wave-seed. Один запрос на открытие hero.
+  Future<void> _loadSeed() async {
+    // Bridge берём ДО await: после ожидания context может быть уже недоступен.
+    KumaFlowBrainBridge? bridge;
+    try {
+      bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    } catch (_) {
+      bridge = null;
+    }
+    WaveSeed? seed;
+    try {
+      if (bridge != null && bridge.isActive) {
+        seed = await bridge
+            .fetchWaveSeed()
+            .timeout(const Duration(seconds: 5));
+      }
+    } catch (_) {
+      seed = null;
+    }
+    seed ??= await readWaveSeed();
+    if (!mounted) return;
+    if (seed != null && bridge != null) bridge.noteWaveSeed(seed);
+    setState(() => _seed = seed);
+  }
+
+  /// Крестик у капсулы сбрасывает сид и в мозге (иначе якорь волны живёт
+  /// ещё 12 ч и стиль вернётся при следующем refill).
+  Future<void> _clearSeed() async {
+    KumaFlowBrainBridge? bridge;
+    try {
+      bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    } catch (_) {
+      bridge = null;
+    }
+    await clearWaveSeed();
+    try {
+      if (bridge != null) {
+        await bridge.client?.waveSeedClear(bridge.settings.userId);
+        bridge.noteWaveSeed(null);
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _seed = null);
+  }
+
   Future<void> _continueFromServer() async {
     try {
       final player = Provider.of<PlayerProvider>(context, listen: false);
@@ -300,6 +349,59 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _clearFilters,
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(Icons.close_rounded, color: Colors.white, size: 14),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Капсула последнего радио: «В стиле: Eminem» / «По треку: …».
+  /// Тап по тексту — запустить ту же волну заново, крестик — сбросить сид.
+  Widget _buildSeedCapsule() {
+    final seed = _seed;
+    if (seed == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 320),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.radio_button_checked_rounded,
+                  color: Colors.white, size: 14),
+              const SizedBox(width: 6),
+              Flexible(
+                child: GestureDetector(
+                  onTap: widget.onPlay,
+                  child: Text(
+                    seedLabel(seed),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _clearSeed,
                 child: const Padding(
                   padding: EdgeInsets.all(4),
                   child: Icon(Icons.close_rounded, color: Colors.white, size: 14),
@@ -412,6 +514,7 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
     _extractColors();
     _loadFilters();
     _loadResume();
+    _loadSeed();
   }
 
   @override
@@ -429,6 +532,7 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
     if (oldWidget.filtersVersion != widget.filtersVersion) {
       _loadFilters();
       _loadResume();
+      _loadSeed();
     }
   }
 
@@ -703,6 +807,8 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                           // В горизонтали и на ТВ места нет — только портрет.
                           if (_filters.isNotEmpty && !isLandscape && !isTv)
                             _buildFilterPills(),
+                          // Капсула последнего радио («волна по …»).
+                          if (!isLandscape && !isTv) _buildSeedCapsule(),
                           // Продолжить с другого устройства (resume с сервера).
                           if (!isLandscape && !isTv) _buildResumeBanner(),
                         ],

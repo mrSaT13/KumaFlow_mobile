@@ -8,6 +8,7 @@ import 'kumaflow_brain_client.dart';
 import 'kumaflow_brain_mapper.dart';
 import 'kumaflow_brain_options.dart';
 import 'kumaflow_brain_settings.dart';
+import '../wave_identity.dart';
 import '../ml_service.dart';
 
 /// Best-effort мост мобила -> KumaFlow Brain. Никогда не бросает исключения наружу.
@@ -75,6 +76,18 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   /// нужен чтобы resume брал ЧУЖОЙ слот, а не свежайший свой (heartbeat
   /// каждые 15с делал бы карточку «Продолжить» вечно своей).
   String? ownDeviceId;
+
+  /// Подпись сида радио («В стиле: X» / «По треку: X») для publishQueue:
+  /// чтобы веб и другой плеер видели тот же сид, что и телефон.
+  String? radioSeed;
+
+  /// Проставить/сбросить сид в мосту (локальный старт радио / капсула).
+  void noteWaveSeed(WaveSeed? seed) {
+    final next = seed == null ? null : seedLabel(seed);
+    if (next == radioSeed) return;
+    radioSeed = next;
+    notifyListeners();
+  }
 
   String _publishKey(
     List<String> queueIds,
@@ -191,6 +204,30 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       return await _client!
           .fetchResume(settings.userId, device: device)
           .timeout(const Duration(seconds: 7));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Капсула «волна по …» с сервера (GET /api/wave/seed). В отличие от
+  /// локального my-wave-seed, живёт на всех устройствах и переживает
+  /// перезапуск плеера: якорь волны — 12 ч, капсула — пока не сбросим.
+  Future<WaveSeed?> fetchWaveSeed() async {
+    if (!isActive || isOfflineNow) return null;
+    try {
+      final res = await _client!
+          .waveSeedGet(settings.userId)
+          .timeout(const Duration(seconds: 5));
+      final m = (res['seed'] as Map?)?.cast<String, dynamic>();
+      if (m == null) return null;
+      final label = (m['label'] ?? m['ref'] ?? '').toString().trim();
+      if (label.isEmpty) return null;
+      final seed = WaveSeed(
+        kind: '${m['kind']}' == 'track' ? 'track' : 'artist',
+        label: label,
+      );
+      noteWaveSeed(seed);
+      return seed;
     } catch (_) {
       return null;
     }
@@ -323,6 +360,7 @@ class KumaFlowBrainBridge extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopAutoSyncLoop();
     settings.removeListener(_onSettingsChanged);
     super.dispose();
   }
@@ -343,6 +381,8 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       // Каталог занятий — best-effort сразу при активации, без ожидания UI.
       if (isActive && !isOfflineNow) {
         unawaited(fetchWaveOptions());
+        // Полный синк вкусов: один раз при подключении и дальше раз в сутки.
+        _startAutoSyncLoop();
         // Удаления вкусов с других устройств — тоже сразу, но только если
         // локальный ML уже загружен (иначе pull применится в пустоту).
         unawaited(() async {
@@ -355,6 +395,7 @@ class KumaFlowBrainBridge extends ChangeNotifier {
       }
     } else if (!settings.isActive) {
       _client = null;
+      _stopAutoSyncLoop();
     }
   }
 
@@ -993,10 +1034,62 @@ class KumaFlowBrainBridge extends ChangeNotifier {
         final pulled = await pullTasteRemovals(ml);
         if (pulled > 0) last['tombstones_applied'] = pulled;
       } catch (_) {}
+      // Запоминаем время успешного полного синка: по нему решает автосинк,
+      // не пора ли повторить (и ручная кнопка тоже продлевает тишину).
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(_kLastFullSyncPrefix + settings.userId,
+            DateTime.now().millisecondsSinceEpoch);
+      } catch (_) {}
       return last;
     } finally {
       _syncing = false;
       notifyListeners();
+    }
+  }
+
+  // ---------- автосинк вкусов (как brain-autosync на ПК) ----------
+  // Один прогон при активации моста + раз в сутки. Раньше синк жил только
+  // на кнопке «Синхронить»: новый телефон/юзер получал recomendations,
+  // которые не знали его счётчиков, пока он сам не нажмёт.
+  static const _kLastFullSyncPrefix = 'brain_last_full_sync_';
+  static const _kAutoSyncInterval = Duration(hours: 20);
+  Timer? _autoSyncTimer;
+
+  void _startAutoSyncLoop() {
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      unawaited(_autoSyncTick());
+    });
+    // Первый прогон — не сразу: даём MLService инициализироваться и
+    // не конкурировать со стартом плеера.
+    unawaited(Future<void>.delayed(
+        const Duration(seconds: 25), _autoSyncTick));
+  }
+
+  void _stopAutoSyncLoop() {
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = null;
+  }
+
+  /// Best-effort: тихо, без тостов, никогда не бросает.
+  Future<void> _autoSyncTick() async {
+    if (!isActive || isOfflineNow || _syncing) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastMs =
+          prefs.getInt(_kLastFullSyncPrefix + settings.userId) ?? 0;
+      if (lastMs > 0) {
+        final age = DateTime.now().difference(
+            DateTime.fromMillisecondsSinceEpoch(lastMs));
+        if (age < _kAutoSyncInterval) return;
+      }
+      final ml = MLService();
+      // Профиль ещё не загружен — подождём следующего тика через 30 минут.
+      if (!ml.isInitialized) return;
+      await syncFromMobileFull(ml);
+    } catch (_) {
+      // Офлайн/429/сервер прилегли — просто ждём следующего тика.
     }
   }
 

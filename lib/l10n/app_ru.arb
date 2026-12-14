@@ -1,4 +1,4 @@
-{
+﻿{
   "@@locale": "ru",
   "@@last_modified": "2026-02-07T16:10:00Z",
   "appName": "KumaFlow",
@@ -2399,5 +2399,138 @@
   "switchToLocalFiles": "Перейти на локальные файлы",
   "switchToServerHint": "Локальный режим будет выключен. Откроется экран входа, где нужно указать URL сервера, логин и пароль.",
   "switchToLocalHint": "Подключение к серверу будет отключено. Приложение просканирует музыкальные папки на устройстве. Вернуться к серверу можно позже в Настройках → Сервер.",
-  "continueLabel": "Продолжить"
+  "continueLabel": "Продолжить",
+  "wrappedTitle": "{year} — итоги года",
+  "wrappedIntroTitle": "Твои итоги в KumaFlow",
+  "wrappedSongsPlayed": "{count, plural, =0{Ни одной песни} one{{count} прослушивание} few{{count} прослушивания} many{{count} прослушиваний} other{{count} прослушивания}}",
+  "wrappedSwipeUp": "Свайпни вверх, чтобы смотреть",
+  "wrappedDraftBadge": "Черновик",
+  "wrappedDraftNotice": "Черновик · финальные итоги после 24 декабря",
+  "wrappedDraftBody": "Черновик собран по текущей истории. Финальные итоги появятся после 24 декабря — цифры обновятся сами.",
+  "wrappedPreparing": "Итоги года ещё готовятся",
+  "wrappedNoPlays": "Пока нет прослушиваний",
+  "wrappedNoPlaysBody": "Слушай музыку — статистика появится автоматически.",
+  "wrappedBack": "Назад",
+  "wrappedTopArtists": "ТОП АРТИСТОВ",
+  "wrappedTopArtistsSubtitle": "Твои самые прослушиваемые артисты за {year}",
+  "wrappedTopTracks": "ТОП ТРЕКОВ",
+  "wrappedTopTracksSubtitle": "Твои самые прослушиваемые треки за {year}",
+  "wrappedTopGenres": "ТОП ЖАНРОВ",
+  "wrappedTopGenresSubtitle": "Что ты слушал чаще всего",
+  "wrappedNoGenres": "Нет данных о жанрах",
+  "wrappedTopMonths": "ТОП МЕСЯЦЕВ",
+  "wrappedTopMonthsSubtitle": "Твой год по месяцам",
+  "wrappedPlays": "{count, plural, =0{нет прослушиваний} one{{count} прослушивание} few{{count} прослушивания} many{{count} прослушиваний} other{{count} прослушивания}}",
+  "wrappedStatsTitle": "ТВОЯ СТАТИСТИКА",
+  "wrappedStatsSubtitle": "Полная картина твоего {year} года",
+  "wrappedListeningTime": "Время в музыке",
+  "wrappedSongsPlayedLabel": "Прослушано песен",
+  "wrappedUniqueTracks": "Уникальных треков",
+  "wrappedTopArtistsLabel": "Топ артистов",
+  "wrappedMostActiveDay": "Активный день",
+  "wrappedMostActiveMonth": "Активный месяц",
+  "wrappedActiveDays": "Дней с музыкой",
+  "wrappedPeakHour": "Пиковый час",
+  "wrappedDiscoveries": "Открытия",
+  "wrappedNewLikes": "Новые лайки",
+  "wrappedSkips": "Пропуски",
+  "wrappedReplays": "Повторы",
+  "wrappedStoryTitle": "ТВОЙ ГОД В СЛОВАХ",
+  "wrappedStorySubtitle": "KumaFlow Brain о твоём {year} годе",
+  "wrappedStoryGeneratedBy": "Сгенерировано KumaFlow Brain",
+  "wrappedStoryByNumbers": "Собрано по твоим цифрам",
+  "wrappedStoryGenerate": "Получить комментарий LLM",
+  "wrappedStoryGenerating": "Генерируем…",
+  "wrappedStoryFailed": "Не удалось получить комментарий. Попробуй позже.",
+  "wrappedSummaryTitle": "Твой год в музыке",
+  "wrappedSummarySongs": "прослушано песен",
+  "wrappedSummaryListening": "время в музыке",
+  "wrappedSummaryUnique": "уникальных треков",
+  "wrappedSummaryTopArtist": "Твой артист №1",
+  "wrappedMadeWith": "Сделано в KumaFlow",
+  "wrappedUnknownArtist": "Неизвестный артист",
+  "wrappedHoursMinutes": "{hours} ч {minutes} мин",
+  "wrappedMinutesOnly": "{minutes} мин",
+  "wrappedDaysHours": "{days} д {hours} ч",
+  "wrappedHoursOnly": "{hours} ч",
+  "wrappedPersonaLabel": "Твоё альтер-эго",
+  "wrappedOfTheYearArtist": "Артист года",
+  "wrappedOfTheYearTrack": "Трек года",
+  "wrappedOfTheYearGenre": "Жанр года",
+  "wrappedShare": "Поделиться",
+  "wrappedShareFailed": "Не удалось поделиться. Попробуй ещё раз.",
+  "wrappedShareSubject": "Мои итоги {year} в музыке",
+  "wrappedShareText": "Мои итоги {year} в музыке: {plays} прослушиваний, артист №1 — {artist}. KumaFlow",
+  "wrappedShareCardFooter": "KumaFlow · итоги {year}",
+  "wrappedBannerLabel": "Итоги года",
+  "wrappedBannerFallback": "Целый год музыки в одной истории",
+  "wrappedBannerCta": "Открыть",
+  "wrappedPlayMyWave": "Включить мою волну",
+  "@wrappedPlayMyWave": {
+    "description": "CTA on the last Wrapped slide"
+  },
+  "wrappedDiscoveriesTitle": "ОТКРЫТИЯ ГОДА",
+  "@wrappedDiscoveriesTitle": {
+    "description": "Discoveries slide title"
+  },
+  "wrappedDiscoveriesNew": "новых треков в этом году",
+  "@wrappedDiscoveriesNew": {
+    "description": "Discoveries slide subtitle"
+  },
+  "wrappedDiscoveriesUnheard": "Ещё {count} треков библиотеки ты не включал",
+  "@wrappedDiscoveriesUnheard": {
+    "description": "How many library tracks were never played",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wrappedFullDaysInMusic": "Это {days} {days, plural, =1{полный день} few{полных дня} many{полных дней} other{полных дня}} в музыке",
+  "@wrappedFullDaysInMusic": {
+    "description": "Minutes converted to full days",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "wrappedMonthPeak": "Твой пик — {month}, {plays}",
+  "@wrappedMonthPeak": {
+    "description": "Busiest month label on the year map",
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "plays": {
+        "type": "String"
+      }
+    }
+  },
+  "wrappedYearTotal": "Всего за год: {plays}",
+  "@wrappedYearTotal": {
+    "description": "Total plays under the year map",
+    "placeholders": {
+      "plays": {
+        "type": "String"
+      }
+    }
+  },
+  "wrappedFromCounters": "по счётчикам плееров",
+  "@wrappedFromCounters": {
+    "description": "Note when numbers come from player counters"
+  },
+  "wrappedTimeDataMissing": "Разбивка по часам и месяцам требует точных дат прослушиваний — они ещё собираются",
+  "@wrappedTimeDataMissing": {
+    "description": "Explains why hour/month data is hidden"
+  },
+  "wrappedAbandonedSecondChance": "{count} бросал — второй шанс",
+  "@wrappedAbandonedSecondChance": {
+    "description": "Tracks the user kept skipping",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

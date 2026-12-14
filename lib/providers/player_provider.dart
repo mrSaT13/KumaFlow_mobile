@@ -202,6 +202,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// null = неизвестно → шапка решает по радио/волне, иначе «Моя коллекция».
   String? _currentQueueName;
   String? _currentQueueHint;
+  /// Подпись сида радио («В стиле: X») для publishQueue — чтобы веб и
+  /// другой плеер видели тот же сид, что и телефон. Синхронный доступ:
+  /// readWaveSeed() асинхронный, а publish идёт из sync-пути.
+  String? _radioSeedLabel;
   String? get currentQueueName => _currentQueueName;
   String? get currentQueueHint => _currentQueueHint;
 
@@ -1430,6 +1434,11 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         // (второй тап по той же волне/радио), иначе шапка врёт.
         if (playlistName != null && playlistName.trim().isNotEmpty) {
           _currentQueueName = playlistName;
+          // Сид едет в publish: «В стиле: X» / «По треку: X» из самой очереди
+          // или из подписи. Обычная волна/плейлист сид сбрасывают.
+          _radioSeedLabel = _isSeedName(playlistName)
+              ? playlistName
+              : (waveHint != null && _isSeedName(waveHint) ? waveHint : null);
           if (waveHint != null) {
             _currentQueueHint = waveHint.isEmpty ? null : waveHint;
           } else if (_isSeedName(playlistName)) {
@@ -1724,7 +1733,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           await _applyReplayGain(song);
           await _ensureAudioFocus();
           if (canContinuePlayback()) await _audioPlayer.play();
-        } else if (_gaplessEnabled) {
+        } else if (_gaplessEnabled && !_isPodcastSong(song)) {
+          // Подкасты играем одним источником: у них длинные файлы и частые
+          // перемотки, а ConcatenatingAudioSource с внешними URL — лишний
+          // риск для seek. Книги (клипы) остаются в gapless-ветке.
           // Build ConcatenatingAudioSource for gapless playback — supports initialPosition for book resume (Lissen)
           final desiredPos = initialPosition;
           try {
@@ -1755,7 +1767,12 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
             }
           }
         } else {
-          // Gapless disabled — single-song mode
+          // Gapless disabled или подкаст — single-song mode. Старое окно
+          // ConcatenatingAudioSource от предыдущей очереди не должно пережить
+          // переключение: иначе завершение трека уйдёт в _handleEndOfQueue,
+          // а seek будет считаться от чужой очереди.
+          _concatenatingSource = null;
+          _windowStart = 0;
           final String playUrl;
           if (_isPodcastSong(song)) {
             final cleanId = song.id.replaceFirst('podcast:', '');
@@ -1821,6 +1838,24 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
                 tag: song.queueKey,
               ),
             );
+          }
+          // Single-song ветка не получает initialPosition из
+          // ConcatenatingAudioSource, поэтому продолжаем вручную — это нужно
+          // подкастам (продолжить с места) и книгам.
+          if (initialPosition != null && initialPosition > Duration.zero) {
+            final maxPos = _audioPlayer.duration;
+            final resumePos = (maxPos != null &&
+                    maxPos > Duration.zero &&
+                    initialPosition > maxPos)
+                ? maxPos
+                : initialPosition;
+            try {
+              await _audioPlayer.seek(resumePos);
+              _position = resumePos;
+              _positionController.add(resumePos);
+            } catch (e) {
+              debugPrint('[Player] resume seek failed: $e');
+            }
           }
           await _applyReplayGain(song);
           await _ensureAudioFocus();
@@ -2042,22 +2077,44 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> seek(Duration position) async {
+    // Ограничиваем позицию реальной длительностью текущего источника.
+    // У клипованных глав книг (absStart/absEnd) ExoPlayer бросает
+    // IllegalSeekPositionException на позицию вне клипа — на Android это
+    // роняет приложение ещё до того, как ошибка вернётся в Dart.
+    // just_audio.duration для клипа уже равен длине клипа.
+    var target = position.isNegative ? Duration.zero : position;
+    // При удалённом рендере локальный плеер стоит на нуле/старом треке —
+    // его duration не показатель, доверяем _duration от Cast/UPnP.
+    final liveDuration = _isRenderingRemotely ? null : _audioPlayer.duration;
+    final knownDuration = (liveDuration != null && liveDuration > Duration.zero)
+        ? liveDuration
+        : _duration;
+    if (knownDuration > Duration.zero && target > knownDuration) {
+      target = knownDuration;
+    }
+
     final before = _position;
-    _position = position;
+    _position = target;
     notifyListeners();
     if (_jukeboxService.enabled) {
       // Jukebox doesn't support seek by position; ignore.
       return;
     }
-    if (_castService.isConnected) {
-      await _castService.seek(position);
-    } else if (_upnpService.isConnected) {
-      await _upnpService.seek(position);
-    } else {
-      await _audioPlayer.seek(position);
+    try {
+      if (_castService.isConnected) {
+        await _castService.seek(target);
+      } else if (_upnpService.isConnected) {
+        await _upnpService.seek(target);
+      } else {
+        await _audioPlayer.seek(target);
+      }
+    } catch (e) {
+      // Перемотка не должна ронять плеер: стрим мог ещё не загрузиться,
+      // сервер — не поддерживать Range, а позиция — оказаться за клипом.
+      debugPrint('[Player] seek failed (${target.inMilliseconds}ms): $e');
     }
     if (_absBookId != null) _syncAbsProgress();
-    _logSeekBackIfNeeded(before, position);
+    _logSeekBackIfNeeded(before, target);
     _brainPublishNow();
   }
 
@@ -2102,8 +2159,18 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> seekToProgress(double progress) async {
+    if (!progress.isFinite) return;
+    // Прогресс бара считается от длительности, которую видит UI. Берём
+    // фактическую длительность источника, а не потенциально устаревшую
+    // _duration от предыдущего трека.
+    final liveDuration = _isRenderingRemotely ? null : _audioPlayer.duration;
+    final duration = (liveDuration != null && liveDuration > Duration.zero)
+        ? liveDuration
+        : _duration;
+    if (duration <= Duration.zero) return;
     final position = Duration(
-      milliseconds: (progress * _duration.inMilliseconds).round(),
+      milliseconds:
+          (progress.clamp(0.0, 1.0) * duration.inMilliseconds).round(),
     );
     await seek(position);
   }

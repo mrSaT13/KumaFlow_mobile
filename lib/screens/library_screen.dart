@@ -19,6 +19,7 @@ import '../services/audiobookshelf_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/navigation_helper.dart';
 import '../widgets/sync_progress_banner.dart';
+import '../widgets/wrapped_banner.dart';
 import 'album_screen.dart';
 import 'package:kumaflow/screens/playlist_screen.dart';
 import 'audiobookshelf_screen.dart';
@@ -227,6 +228,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ],
           ),
+          const SliverToBoxAdapter(child: WrappedBanner()),
           const SliverToBoxAdapter(child: SyncProgressBanner()),
           SliverToBoxAdapter(
             child: Builder(

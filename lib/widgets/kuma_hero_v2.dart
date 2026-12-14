@@ -70,6 +70,9 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
   KumaFlowBrainResume? _resume;
   bool _resumeLoading = false;
 
+  /// Капсула «волна по …»: сид с мозга (живёт на всех устройствах).
+  WaveSeed? _seed;
+
   // Доминанта обложки (как accent на ПК) → трио капли. Кэш по источнику.
   Color? _coverBase;
   static final Map<String, Color> _baseCache = {};
@@ -183,6 +186,7 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
     super.initState();
     _loadFilters();
     _loadResume();
+    _loadSeed();
     _extractBase();
   }
 
@@ -192,6 +196,7 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
     if (oldWidget.filtersVersion != widget.filtersVersion) {
       _loadFilters();
       _loadResume();
+      _loadSeed();
     }
     // Трек сменился — мгновенно падаем на жанровое трио (перетекёт
     // морфингом), точную доминанту дотянет палитра и тоже перетечёт.
@@ -244,6 +249,49 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
       _resume = info;
       _resumeLoading = false;
     });
+  }
+
+  /// Сид радио: серверная капсула (GET /api/wave/seed) с фолбэком на локальную.
+  Future<void> _loadSeed() async {
+    // Bridge берём ДО await: после ожидания context может быть недоступен.
+    KumaFlowBrainBridge? bridge;
+    try {
+      bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    } catch (_) {
+      bridge = null;
+    }
+    WaveSeed? seed;
+    try {
+      if (bridge != null && bridge.isActive) {
+        seed = await bridge
+            .fetchWaveSeed()
+            .timeout(const Duration(seconds: 5));
+      }
+    } catch (_) {
+      seed = null;
+    }
+    seed ??= await readWaveSeed();
+    if (!mounted) return;
+    if (seed != null && bridge != null) bridge.noteWaveSeed(seed);
+    setState(() => _seed = seed);
+  }
+
+  Future<void> _clearSeed() async {
+    KumaFlowBrainBridge? bridge;
+    try {
+      bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    } catch (_) {
+      bridge = null;
+    }
+    await clearWaveSeed();
+    try {
+      if (bridge != null) {
+        await bridge.client?.waveSeedClear(bridge.settings.userId);
+        bridge.noteWaveSeed(null);
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _seed = null);
   }
 
   Future<void> _continueFromServer() async {
@@ -615,6 +663,9 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
                       ],
                     ),
                   ),
+                  // Капсула последнего радио («волна по …»).
+                  if (!isLandscape && !widget.isTv)
+                    _buildSeedCapsule(pillFg, hintBg),
                   // Продолжить с другого устройства.
                   if (!isLandscape && !widget.isTv) _buildResume(pillFg),
                 ],
@@ -622,6 +673,53 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Капсула последнего радио в ряду пилюль: «В стиле: X» / «По треку: X».
+  Widget _buildSeedCapsule(Color pillFg, Color hintBg) {
+    final seed = _seed;
+    if (seed == null) return const SizedBox.shrink();
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: hintBg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.radio_button_checked_rounded,
+              color: pillFg, size: 15),
+          const SizedBox(width: 6),
+          Flexible(
+            child: GestureDetector(
+              onTap: widget.onPlay,
+              child: Text(
+                seedLabel(seed),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: pillFg,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _clearSeed,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded,
+                  color: pillFg.withValues(alpha: 0.6), size: 15),
+            ),
+          ),
+        ],
       ),
     );
   }
