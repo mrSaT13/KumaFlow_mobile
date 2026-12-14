@@ -217,7 +217,7 @@ class _MixesScreenState extends State<MixesScreen> {
         bridge: bridge,
         subsonic: sub,
         n: 30,
-      ).timeout(const Duration(seconds: 60));
+      ).timeout(const Duration(seconds: 240));
       if (mounted) {
         setState(() {
           _brainWeeklySongs = songs;

@@ -17,7 +17,9 @@ import '../theme/app_theme.dart';
 import 'downloads_screen.dart';
 
 class SettingsStorageTab extends StatefulWidget {
-  const SettingsStorageTab({super.key});
+  /// Простой режим: кэш и загрузки. Локальная библиотека и BPM — продвинутое.
+  final bool simple;
+  const SettingsStorageTab({super.key, this.simple = false});
 
   @override
   State<SettingsStorageTab> createState() => _SettingsStorageTabState();
@@ -153,18 +155,20 @@ class _SettingsStorageTabState extends State<SettingsStorageTab> {
             _buildDeleteDownloadsButton(),
           ],
         ),
-        const SizedBox(height: 24),
-        _buildLocalMusicSection(),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: AppLocalizations.of(context)!.sectionBpmAnalysis,
-          children: [
-            _buildBPMCacheInfo(),
-            if (_isCaching) _buildCachingProgress(),
-            _buildCacheAllButton(),
-            _buildClearCacheButton(),
-          ],
-        ),
+        if (!widget.simple) ...[
+          const SizedBox(height: 24),
+          _buildLocalMusicSection(),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: AppLocalizations.of(context)!.sectionBpmAnalysis,
+            children: [
+              _buildBPMCacheInfo(),
+              if (_isCaching) _buildCachingProgress(),
+              _buildCacheAllButton(),
+              _buildClearCacheButton(),
+            ],
+          ),
+        ],
         const SizedBox(height: 40),
       ],
     );

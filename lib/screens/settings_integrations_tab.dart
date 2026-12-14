@@ -9,7 +9,10 @@ import 'yandex_music_section.dart';
 /// публичного API и облачный ИИ. Раньше было размазано по трём вкладкам
 /// (ML, Музыка, ИИ) + дубль Яндекса в Playback.
 class SettingsIntegrationsTab extends StatelessWidget {
-  const SettingsIntegrationsTab({super.key});
+  /// Простой режим: только подключение KumaFlow Brain. Музыкальные сервисы,
+  /// Яндекс-API и облачный ИИ — продвинутые интеграции.
+  final bool simple;
+  const SettingsIntegrationsTab({super.key, this.simple = false});
 
   bool _isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
@@ -37,15 +40,27 @@ class SettingsIntegrationsTab extends StatelessWidget {
       children: [
         _header(context, 'KUMAFLOW BRAIN'),
         KumaFlowBrainSection(isDark: isDark),
-        const SizedBox(height: 24),
-        _header(context, 'МУЗЫКАЛЬНЫЕ СЕРВИСЫ'),
-        const SettingsMusicAuthTab(embedded: true),
-        const SizedBox(height: 24),
-        _header(context, 'ЯНДЕКС-ИНТЕГРАЦИЯ (API)'),
-        const YandexMusicSection(),
-        const SizedBox(height: 24),
-        _header(context, 'ОБЛАЧНЫЙ ИИ'),
-        const SettingsAiTab(embedded: true),
+        if (!simple) ...[
+          const SizedBox(height: 24),
+          _header(context, 'МУЗЫКАЛЬНЫЕ СЕРВИСЫ'),
+          const SettingsMusicAuthTab(embedded: true),
+          const SizedBox(height: 24),
+          _header(context, 'ЯНДЕКС-ИНТЕГРАЦИЯ (API)'),
+          const YandexMusicSection(),
+          const SizedBox(height: 24),
+          _header(context, 'ОБЛАЧНЫЙ ИИ'),
+          const SettingsAiTab(embedded: true),
+        ] else ...[
+          const SizedBox(height: 16),
+          Text(
+            'Музыкальные сервисы и облачный ИИ доступны в режиме '
+            '«Продвинутое».',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? Colors.white54 : Colors.black54,
+            ),
+          ),
+        ],
         const SizedBox(height: 40),
       ],
     );

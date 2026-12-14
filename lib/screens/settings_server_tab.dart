@@ -17,9 +17,13 @@ import '../theme/app_theme.dart';
 import '../utils/navigation_helper.dart';
 import 'jukebox_screen.dart';
 import 'audiobookshelf_screen.dart';
+import 'settings_screen.dart';
 
 class SettingsServerTab extends StatefulWidget {
-  const SettingsServerTab({super.key});
+  /// Простой режим: подключение, источник и аккаунт. Профили, каталоги,
+  /// jukebox, Audiobookshelf и Collab — продвинутое.
+  final bool simple;
+  const SettingsServerTab({super.key, this.simple = false});
 
   @override
   State<SettingsServerTab> createState() => _SettingsServerTabState();
@@ -80,33 +84,44 @@ class _SettingsServerTabState extends State<SettingsServerTab> {
             _buildServerUrlsTile(),
           ],
         ),
-        const SizedBox(height: 24),
-        _buildSavedProfilesSection(),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: l10n.sectionMusicFolders,
-          children: [_buildMusicFoldersButton()],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: l10n.sectionJukebox,
-          children: [_buildJukeboxSection()],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: 'Audiobookshelf',
-          children: [_buildAudiobookshelfSection()],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: 'Друзья / Collab',
-          children: [CollabFriendsSection(isDark: _isDark)],
-        ),
+        if (!widget.simple) ...[
+          const SizedBox(height: 24),
+          _buildSavedProfilesSection(),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: l10n.sectionMusicFolders,
+            children: [_buildMusicFoldersButton()],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: l10n.sectionJukebox,
+            children: [_buildJukeboxSection()],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'Audiobookshelf',
+            children: [_buildAudiobookshelfSection()],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'Друзья / Collab',
+            children: [CollabFriendsSection(isDark: _isDark)],
+          ),
+        ],
         const SizedBox(height: 24),
         _buildSection(
           title: l10n.sectionAccount,
           children: [_buildLogoutButton()],
         ),
+        // В простом режиме вкладки «О приложении» нет — версия и обновления
+        // живут здесь, чтобы не терять их совсем.
+        if (widget.simple) ...[
+          const SizedBox(height: 24),
+          _buildSection(
+            title: l10n.tabAbout,
+            children: [_buildAboutEntryTile()],
+          ),
+        ],
         const SizedBox(height: 40),
       ],
     );
@@ -439,6 +454,35 @@ class _SettingsServerTabState extends State<SettingsServerTab> {
   Widget _buildAudiobookshelfSection() {
     final abs = AudiobookshelfService();
     return _AudiobookshelfSettingsTile(isDark: _isDark);
+  }
+
+  /// Вход в «О приложении» из простого режима (версия, обновления, ссылки).
+  Widget _buildAboutEntryTile() {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF8E8E93), Color(0xFF636366)],
+          ),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Icon(CupertinoIcons.info, color: Colors.white, size: 18),
+      ),
+      title: Text(
+        AppLocalizations.of(context)!.tabAbout,
+        style: const TextStyle(fontSize: 16),
+      ),
+      subtitle: const Text('Версия, обновления и ссылки', style: TextStyle(fontSize: 12)),
+      trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+      onTap: () {
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => const SettingsScreen(initialTab: 4),
+        ));
+      },
+    );
   }
 
   Widget _buildLogoutButton() {

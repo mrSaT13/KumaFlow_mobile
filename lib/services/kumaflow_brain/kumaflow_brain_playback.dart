@@ -130,14 +130,18 @@ class KumaFlowBrainPlayback {
     required KumaFlowBrainBridge bridge,
     required SubsonicService subsonic,
     int n = 30,
+    bool refresh = false,
   }) async {
     final client = bridge.client;
     if (client == null) {
       throw KumaFlowBrainException('KumaFlow Brain выключен (тумблер/URL/user_id)');
     }
+    // Внутренний таймаут клиента (2 мин) должен срабатывать первым: иначе
+    // обёртка обрывала запрос раньше и на экране был сырой текст Dio.
     final res = await client
-        .weeklyDiscovery(bridge.settings.userId, n: n.clamp(5, 100))
-        .timeout(const Duration(seconds: 30));
+        .weeklyDiscovery(bridge.settings.userId, n: n.clamp(5, 100),
+            refresh: refresh)
+        .timeout(const Duration(seconds: 150));
     final raw = res['explanations'];
     final expl = raw is List
         ? raw.whereType<Map>().map(Map<String, dynamic>.from).toList()

@@ -14,7 +14,11 @@ import '../l10n/app_localizations.dart';
 import 'theme_manager_screen.dart';
 
 class SettingsDisplayTab extends StatefulWidget {
-  const SettingsDisplayTab({super.key});
+  /// Простой режим: тема, язык и основа интерфейса плеера. Остальное —
+  /// темы Now Playing, стиль обложек, 17 тумблеров главной, ползунок и
+  /// скины — в продвинутом.
+  final bool simple;
+  const SettingsDisplayTab({super.key, this.simple = false});
 
   @override
   State<SettingsDisplayTab> createState() => _SettingsDisplayTabState();
@@ -163,27 +167,30 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             _buildSwipeUpForQueueToggle(),
           ],
         ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: 'NOW PLAYING THEMES',
-          children: [
-            _buildNowPlayingThemesButton(),
-          ],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: AppLocalizations.of(context)!.liveSearchSection.toUpperCase(),
-          children: [
-            _buildLiveSearchToggle(),
-          ],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: AppLocalizations.of(
-            context,
-          )!.artworkStyleSection.toUpperCase(),
-          children: [_buildArtworkStyleEditor()],
-        ),
+        if (!widget.simple) ...[
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'NOW PLAYING THEMES',
+            children: [
+              _buildNowPlayingThemesButton(),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: AppLocalizations.of(context)!.liveSearchSection.toUpperCase(),
+            children: [
+              _buildLiveSearchToggle(),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: AppLocalizations.of(
+              context,
+            )!.artworkStyleSection.toUpperCase(),
+            children: [_buildArtworkStyleEditor()],
+          ),
+        ],
+        if (!widget.simple) ...[
         const SizedBox(height: 24),
         _buildSection(
           title: 'ГЛАВНАЯ СТРАНИЦА',
@@ -428,6 +435,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             _buildPlayerDesignToggle(),
           ],
         ),
+        ],
         const SizedBox(height: 40),
       ],
     );

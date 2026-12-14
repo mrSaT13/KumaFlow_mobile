@@ -40,6 +40,7 @@ import 'services/image_cache_service.dart';
 import 'services/safe_image_cache_manager.dart';
 import 'services/yandex_music_public_api.dart';
 import 'services/token_vault.dart';
+import 'services/settings_mode_service.dart';
 import 'screens/splash_screen.dart';
 
 /// Этап замера сети для экрана долгого подключения: мс или «—» при провале.
@@ -334,6 +335,9 @@ void main() async {
   localeService.loadSavedLocale().catchError((e) {
     debugPrint('Failed to load saved locale: $e');
   });
+  // Режим настроек («Просто» / «Продвинутое») читаем ДО первого открытия
+  // SettingsScreen — иначе экран мигнёт полным набором вкладок.
+  SettingsModeService.load();
   await _timedInit('theme', () => themeService.initialize());
   _timedInit('jukebox', () => jukeboxService.initialize());
   _timedInit('nowPlayingTheme', () => nowPlayingThemeService.initialize());

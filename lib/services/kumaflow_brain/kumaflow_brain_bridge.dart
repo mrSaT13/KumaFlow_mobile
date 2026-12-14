@@ -1128,7 +1128,10 @@ class KumaFlowBrainBridge extends ChangeNotifier {
               ratingsDelta: ratingsDelta ?? List.unmodifiable(_ratingsDelta),
               device: device ?? ownDeviceId,
             )
-            .timeout(const Duration(seconds: 15));
+            // Сервер считает волну секундами (CLAP, скоринг, пул), на большой
+            // библиотеке — десятки секунд. 15 с обрывали запрос раньше, чем
+            // мозг успевал ответить, и плеер молча уходил в локальный фолбэк.
+            .timeout(const Duration(seconds: 90));
         // Оценки сервер применил (apply_delta -> sync_from_mobile) — чистим дельту.
         // Кольцо событий оставляем: оно нужно для session_drift всего запроса.
         if ((ratingsDelta ?? _ratingsDelta).isNotEmpty) _ratingsDelta.clear();

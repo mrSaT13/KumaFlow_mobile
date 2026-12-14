@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/song.dart';
 import '../models/ml/ml_types.dart';
@@ -9,6 +10,7 @@ import 'bpm_analyzer_service.dart';
 import 'yandex_enrichment_service.dart';
 import 'library_database_service.dart';
 import 'ml/vibe_similarity.dart';
+import 'ml/ml_json_store.dart';
 import 'ml/ml_store.dart';
 import 'ml/multi_armed_bandit.dart';
 
@@ -160,6 +162,13 @@ class MLService extends ChangeNotifier {
 
   static const String _ratingsKey = 'ml_ratings_v2';
   static const String _profileKey = 'ml_profile_v2';
+
+  /// Рейтинги и профиль — в файлах: prefs не годятся для десятков тысяч
+  /// записей (полная перезапись XML + fsync на каждый сейв).
+  final MlJsonStore _ratingsStore =
+      MlJsonStore('ml_ratings_v2', prefsKey: _ratingsKey);
+  final MlJsonStore _profileStore =
+      MlJsonStore('ml_profile_v2', prefsKey: _profileKey);
   static const String _coldStartKey = 'ml_cold_start_done_v1';
   // Тап «Скачанное»: ML-волна из офлайна (с дозагруженными настроениями)
   // вместо голого шаффла. Выключается тумблером в Настройки → ML.
@@ -334,6 +343,14 @@ class MLService extends ChangeNotifier {
   Future<void> initialize() async {
     if (_isInitialized) return;
     _prefs = await SharedPreferences.getInstance();
+    // Каталог для файлов рейтингов/профиля (вместо записи в prefs).
+    try {
+      final dir = await getApplicationSupportDirectory();
+      _ratingsStore.attachDirectory(dir.path);
+      _profileStore.attachDirectory(dir.path);
+    } catch (e) {
+      debugPrint('MLService: support dir unavailable: $e');
+    }
     await _loadData();
     _isInitialized = true;
     notifyListeners();
@@ -1214,9 +1231,11 @@ class MLService extends ChangeNotifier {
 
   Future<void> _saveData() async {
     try {
-      final ratingsJson = _ratings.map((k, v) => MapEntry(k, v.toJson()));
-      await _prefs?.setString(_ratingsKey, json.encode(ratingsJson));
-      await _prefs?.setString(_profileKey, json.encode(_profile.toJson()));
+      // Файлы, а не SharedPreferences: полная перезапись XML на десятки
+      // тысяч рейтингов блокировала главный изолят (см. MlJsonStore).
+      await _ratingsStore.write(
+          json.encode(_ratings.map((k, v) => MapEntry(k, v.toJson()))));
+      await _profileStore.write(json.encode(_profile.toJson()));
     } catch (e) {
       debugPrint('Error saving ML data: $e');
     }
@@ -1224,7 +1243,7 @@ class MLService extends ChangeNotifier {
 
   Future<void> _loadData() async {
     try {
-      final ratingsJson = _prefs?.getString(_ratingsKey);
+      final ratingsJson = _prefs == null ? null : await _ratingsStore.read(_prefs!);
       if (ratingsJson != null) {
         final map = json.decode(ratingsJson) as Map<String, dynamic>;
         _ratings.clear();
@@ -1233,7 +1252,8 @@ class MLService extends ChangeNotifier {
         }
       }
 
-      final profileJson = _prefs?.getString(_profileKey);
+      final profileJson =
+          _prefs == null ? null : await _profileStore.read(_prefs!);
       if (profileJson != null) {
         _profile = MLProfile.fromJson(json.decode(profileJson));
         // Migration: if old bans have no names, keep ids as fallback names so filtering still works

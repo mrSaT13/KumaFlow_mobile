@@ -20,7 +20,9 @@ import 'remote_control_screen.dart';
 import 'settings_screen.dart';
 
 class SettingsPlaybackTab extends StatefulWidget {
-  const SettingsPlaybackTab({super.key});
+  /// Простой режим: только повседневные ручки, без тонкой настройки.
+  final bool simple;
+  const SettingsPlaybackTab({super.key, this.simple = false});
 
   @override
   State<SettingsPlaybackTab> createState() => _SettingsPlaybackTabState();
@@ -82,8 +84,12 @@ class _SettingsPlaybackTabState extends State<SettingsPlaybackTab> {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 16),
       children: [
-        _buildRemoteSection(),
-        const SizedBox(height: 24),
+        // Продвинутое: пульт ПК, BPM-кроссфейд, рекомендации, ReplayGain,
+        // транскодинг. В простом режиме их нет.
+        if (!widget.simple) ...[
+          _buildRemoteSection(),
+          const SizedBox(height: 24),
+        ],
         _buildSection(
           title: AppLocalizations.of(context)!.sectionAutoDj,
           children: [
@@ -105,30 +111,32 @@ class _SettingsPlaybackTabState extends State<SettingsPlaybackTab> {
         const SizedBox(height: 24),
         _buildFadeSection(),
         const SizedBox(height: 24),
-        _buildBpmCrossfadeSection(),
-        const SizedBox(height: 24),
         _buildLrcLibSection(),
-        const SizedBox(height: 24),
-        _buildRecommendationsSection(),
-        const SizedBox(height: 24),
-        _buildYandexMusicSection(),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: AppLocalizations.of(context)!.sectionVolumeNormalization,
-          children: [
-            _buildReplayGainModeSelector(),
-            if (_replayGainMode != ReplayGainMode.off) ...[
-              _buildDivider(),
-              _buildReplayGainPreampSlider(),
-              _buildDivider(),
-              _buildReplayGainClippingToggle(),
-              _buildDivider(),
-              _buildReplayGainFallbackSlider(),
+        if (!widget.simple) ...[
+          const SizedBox(height: 24),
+          _buildBpmCrossfadeSection(),
+          const SizedBox(height: 24),
+          _buildRecommendationsSection(),
+          const SizedBox(height: 24),
+          _buildYandexMusicSection(),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: AppLocalizations.of(context)!.sectionVolumeNormalization,
+            children: [
+              _buildReplayGainModeSelector(),
+              if (_replayGainMode != ReplayGainMode.off) ...[
+                _buildDivider(),
+                _buildReplayGainPreampSlider(),
+                _buildDivider(),
+                _buildReplayGainClippingToggle(),
+                _buildDivider(),
+                _buildReplayGainFallbackSlider(),
+              ],
             ],
-          ],
-        ),
-        const SizedBox(height: 24),
-        _buildTranscodingSection(),
+          ),
+          const SizedBox(height: 24),
+          _buildTranscodingSection(),
+        ],
         const SizedBox(height: 40),
       ],
     );

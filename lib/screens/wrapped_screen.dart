@@ -224,7 +224,9 @@ class _WrappedScreenState extends State<WrappedScreen> {
               userId: bridge.settings.userId,
               lang: Localizations.localeOf(context).languageCode,
             )
-            .timeout(const Duration(seconds: 12));
+            // Внутри клиента уже 90 с; обёртка не должна обрывать раньше,
+            // иначе на экране оказывался сырой текст таймаута Dio.
+            .timeout(const Duration(seconds: 95));
         _serverStatus = '${data['status'] ?? ''}';
         _serverDraft = data['draft'] == true;
         brainStats = _statsFromBrain(data);

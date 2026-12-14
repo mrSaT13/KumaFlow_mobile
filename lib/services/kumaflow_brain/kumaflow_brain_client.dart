@@ -56,10 +56,15 @@ class KumaFlowBrainClient {
     }
   }
 
-  Future<Map<String, dynamic>> _post(String path, [Object? body]) async {
+  Future<Map<String, dynamic>> _post(String path, [Object? body,
+      Duration? receiveTimeout]) async {
     if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
     try {
-      final r = await _dio.post('$_b$path', data: body ?? {});
+      final r = await _dio.post('$_b$path',
+          data: body ?? {},
+          options: receiveTimeout == null
+              ? null
+              : Options(receiveTimeout: receiveTimeout));
       final map = _asMap(r.data);
       BrainHttpGate.instance.noteSuccess();
       return map;
@@ -105,7 +110,20 @@ class KumaFlowBrainClient {
     final d = e.response?.data;
     if (d is Map && d['error'] != null) return d['error'].toString();
     if (d is Map && d['detail'] != null) return d['detail'].toString();
-    return e.message ?? e.toString();
+    // Таймауты — человеческим языком: сырой текст Dio («The request took
+    // longer than 0:00:15.000000…») выглядел как простыня на экране.
+    switch (e.type) {
+      case DioExceptionType.receiveTimeout:
+        return 'Сервер считает дольше обычного. Подборка уже считается — '
+            'попробуй ещё раз через минуту.';
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.connectionTimeout:
+        return 'Мозг не ответил вовремя. Проверь, что сервер доступен.';
+      case DioExceptionType.connectionError:
+        return 'Нет связи с мозгом. Проверь адрес и сеть.';
+      default:
+        return e.message ?? e.toString();
+    }
   }
 
   /// Быстрая проверка доступности (docs всегда есть).
@@ -133,7 +151,11 @@ class KumaFlowBrainClient {
 
   Future<Map<String, dynamic>> syncFromMobile(
       String userId, Map<String, dynamic> payload) {
-    return _post('/api/users/$userId/sync-from-mobile', payload);
+    // Страница до 2000 рейтингов: сервер сверяет их с треками и пишет
+    // счётчики. 15 с базового таймаута мало — на большой базе синк рвался
+    // и история «не доезжала» до мозга.
+    return _post('/api/users/$userId/sync-from-mobile', payload,
+        const Duration(seconds: 120));
   }
 
   // ---------- taste sync pull (tombstones, v0.3.0) ----------
@@ -224,9 +246,12 @@ class KumaFlowBrainClient {
   }
 
   Future<Map<String, dynamic>> listSubscriptions({String? userId}) =>
-      _get('/api/library-sync/subscriptions', {
-        if (userId != null && userId.isNotEmpty) 'user_id': userId,
-      });
+      _get(
+        '/api/library-sync/subscriptions',
+        {if (userId != null && userId.isNotEmpty) 'user_id': userId},
+        // Синк библиотеки агрегирует подписки по всей базе — это не мгновенно.
+        const Duration(seconds: 60),
+      );
 
   Future<Map<String, dynamic>> postHistory(
       String userId, String trackId, String playedAtIso) {
@@ -248,18 +273,28 @@ class KumaFlowBrainClient {
 
   Future<Map<String, dynamic>> getWrapped(String userId,
       {int? year, int? month}) {
-    return _get('/api/users/$userId/wrapped',
-        {if (year != null) 'year': year, if (month != null) 'month': month});
+    // Агрегаты по истории за год/месяц — тяжёлый запрос на большой базе.
+    return _get(
+      '/api/users/$userId/wrapped',
+      {if (year != null) 'year': year, if (month != null) 'month': month},
+      const Duration(seconds: 60),
+    );
   }
 
   // ---------- year in review (нативная страница «Итоги года») ----------
   Future<Map<String, dynamic>> getYearSummary(
       {int? year, String? userId, String? lang}) {
-    return _get('/api/me/year', {
-      if (year != null) 'year': year,
-      if (userId != null && userId.isNotEmpty) 'user_id': userId,
-      if (lang != null && lang.isNotEmpty) 'lang': lang,
-    });
+    // Если сохранённых итогов нет, сервер считает цифры на лету по всей
+    // истории — 15 с базового таймаута не хватало.
+    return _get(
+      '/api/me/year',
+      {
+        if (year != null) 'year': year,
+        if (userId != null && userId.isNotEmpty) 'user_id': userId,
+        if (lang != null && lang.isNotEmpty) 'lang': lang,
+      },
+      const Duration(seconds: 90),
+    );
   }
 
   Future<Map<String, dynamic>> generateYearSummary({
@@ -268,22 +303,30 @@ class KumaFlowBrainClient {
     String? lang,
     bool force = true,
   }) {
-    return _post('/api/me/year/generate', {
-      if (year != null) 'year': year,
-      if (userId != null && userId.isNotEmpty) 'user_id': userId,
-      if (lang != null && lang.isNotEmpty) 'lang': lang,
-      'force': force,
-    });
+    // С LLM генерация может занять десятки секунд.
+    return _post(
+      '/api/me/year/generate',
+      {
+        if (year != null) 'year': year,
+        if (userId != null && userId.isNotEmpty) 'user_id': userId,
+        if (lang != null && lang.isNotEmpty) 'lang': lang,
+        'force': force,
+      },
+      const Duration(seconds: 120),
+    );
   }
 
   Future<Map<String, dynamic>> getDrift(String userId, {int weeksAgo = 4}) =>
-      _get('/api/users/$userId/drift', {'weeks_ago': weeksAgo});
+      _get('/api/users/$userId/drift', {'weeks_ago': weeksAgo},
+          const Duration(seconds: 45));
 
   Future<Map<String, dynamic>> postDriftSnapshot(String userId) =>
-      _post('/api/users/$userId/drift/snapshot');
+      _post('/api/users/$userId/drift/snapshot', null,
+          const Duration(seconds: 60));
 
   Future<Map<String, dynamic>> getActivity(String userId, {int? year}) =>
-      _get('/api/users/$userId/activity', {if (year != null) 'year': year});
+      _get('/api/users/$userId/activity', {if (year != null) 'year': year},
+          const Duration(seconds: 45));
 
   // ---------- vault (opt-in, Fernet, TASTE_VAULT_KEY на сервере) ----------
   Future<Map<String, dynamic>> getVault(String userId) =>
@@ -302,8 +345,11 @@ class KumaFlowBrainClient {
   Future<Map<String, dynamic>> vaultCheck(String userId) =>
       _get('/api/users/$userId/vault-check');
 
+  // Синхронный импорт вкусов ходит в Navidrome под паролем юзера — это
+  // десятки секунд на большой библиотеке, а не мгновенный ответ.
   Future<Map<String, dynamic>> refreshNow(String userId) =>
-      _post('/api/users/$userId/refresh-now');
+      _post('/api/users/$userId/refresh-now', null,
+          const Duration(seconds: 120));
 
   Future<Map<String, dynamic>> refreshAsync(String userId) =>
       _post('/api/users/$userId/refresh-async');
@@ -561,8 +607,16 @@ class KumaFlowBrainClient {
   }
 
   // ---------- weekly discovery (CLAP или cold_start_fallback) ----------
-  Future<Map<String, dynamic>> weeklyDiscovery(String userId, {int n = 30}) =>
-      _post('/api/playlists/weekly-discovery', {'user_id': userId, 'n': n});
+  // Считается по CLAP долго (десятки секунд на большой библиотеке), поэтому
+  // ждём до 2 минут: общий 15-секундный receiveTimeout обрывал запрос, хотя
+  // сервер подборку уже строил. Сервер дополнительно кэширует ответ на 12 ч.
+  Future<Map<String, dynamic>> weeklyDiscovery(String userId,
+          {int n = 30, bool refresh = false}) =>
+      _post(
+        '/api/playlists/weekly-discovery',
+        {'user_id': userId, 'n': n, if (refresh) 'refresh': true},
+        const Duration(seconds: 120),
+      );
 
   // ---------- notifications ----------
   // Список может быть медленным на большом сервере — даём 25с + ретрай

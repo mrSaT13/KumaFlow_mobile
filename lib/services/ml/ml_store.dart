@@ -1,13 +1,28 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/ml/ml_types.dart';
+import 'ml_json_store.dart';
 
 class MLStore {
   late SharedPreferences _prefs;
   Map<String, TrackRating> _ratings = {};
   MLProfile _profile = MLProfile();
   final List<PlayEvent> _listeningHistory = [];
+
+  /// Большие данные (рейтинги/профиль/история) живут в файлах, а не в prefs:
+  /// запись 35k рейтингов в SharedPreferences блокировала плеер на 42 с.
+  final MlJsonStore _ratingsStore = MlJsonStore('ml_ratings', prefsKey: 'ml_ratings');
+  final MlJsonStore _profileStore = MlJsonStore('ml_profile', prefsKey: 'ml_profile');
+  final MlJsonStore _historyStore = MlJsonStore('ml_history', prefsKey: 'ml_history');
+
+  /// Сейвы после каждого события копятся в один: иначе на каждое
+  /// прослушивание кодируется вся база.
+  Timer? _saveDebounce;
+  static const Duration _saveDebounceDelay = Duration(milliseconds: 1500);
 
   /// Bulk-режим для серверного импорта: десятки тысяч importLike/
   /// importPlayCount подряд, каждый звал _save() — а это ТРИ полных
@@ -25,12 +40,21 @@ class MLStore {
     if (_bulkDepth > 0) _bulkDepth--;
     if (_bulkDepth == 0 && _saveQueued) {
       _saveQueued = false;
-      await _save();
+      await _saveNow();
     }
   }
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    // Каталог для файлов — один раз; на Android это app support dir.
+    try {
+      final dir = await getApplicationSupportDirectory();
+      _ratingsStore.attachDirectory(dir.path);
+      _profileStore.attachDirectory(dir.path);
+      _historyStore.attachDirectory(dir.path);
+    } catch (e) {
+      debugPrint('[MLStore] support dir unavailable: $e');
+    }
     await _load();
   }
 
@@ -40,18 +64,18 @@ class MLStore {
 
   Future<void> _load() async {
     try {
-      final ratingsJson = _prefs.getString('ml_ratings');
+      final ratingsJson = await _ratingsStore.read(_prefs);
       if (ratingsJson != null) {
         final decoded = jsonDecode(ratingsJson) as Map<String, dynamic>;
         _ratings = decoded.map((k, v) => MapEntry(k, TrackRating.fromJson(v as Map<String, dynamic>)));
       }
 
-      final profileJson = _prefs.getString('ml_profile');
+      final profileJson = await _profileStore.read(_prefs);
       if (profileJson != null) {
         _profile = MLProfile.fromJson(jsonDecode(profileJson) as Map<String, dynamic>);
       }
 
-      final historyJson = _prefs.getString('ml_history');
+      final historyJson = await _historyStore.read(_prefs);
       if (historyJson != null) {
         final decoded = jsonDecode(historyJson) as List;
         _listeningHistory.addAll(decoded.map((e) => PlayEvent.fromJson(e as Map<String, dynamic>)));
@@ -59,7 +83,19 @@ class MLStore {
     } catch (_) {}
   }
 
-  Future<void> _save() async {
+  /// Плановый сейв: схлопывает серию изменений в одну запись.
+  void _save() {
+    if (_bulkDepth > 0) {
+      _saveQueued = true;
+      return;
+    }
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(_saveDebounceDelay, () => _saveNow());
+  }
+
+  /// Немедленный сейв (конец bulk-импорта, выход из приложения).
+  Future<void> _saveNow() async {
+    _saveDebounce?.cancel();
     if (_bulkDepth > 0) {
       _saveQueued = true;
       return;
@@ -71,18 +107,25 @@ class MLStore {
     _saveInFlight = true;
     try {
       final sw = Stopwatch()..start();
-      await _prefs.setString('ml_ratings', jsonEncode(_ratings.map((k, v) => MapEntry(k, v.toJson()))));
-      await _prefs.setString('ml_profile', jsonEncode(_profile.toJson()));
-      await _prefs.setString('ml_history', jsonEncode(_listeningHistory.map((e) => e.toJson()).toList()));
+      // Файлы вместо prefs: prefs переписывают весь XML на каждую запись,
+      // из-за чего 35k рейтингов = 42 секунды фриза.
+      await _ratingsStore.write(
+          jsonEncode(_ratings.map((k, v) => MapEntry(k, v.toJson()))));
+      await _profileStore.write(jsonEncode(_profile.toJson()));
+      await _historyStore.write(
+          jsonEncode(_listeningHistory.map((e) => e.toJson()).toList()));
       sw.stop();
       if (sw.elapsedMilliseconds > 500) {
         debugPrint('[MLStore] _save took ${sw.elapsedMilliseconds}ms for ${_ratings.length} ratings');
       }
+    } catch (e) {
+      debugPrint('[MLStore] save failed: $e');
     } finally {
       _saveInFlight = false;
       if (_saveQueued) {
         _saveQueued = false;
-        await _save();
+        // Не рекурсия, а следующий тик: не блокируем кадр длинной цепочкой.
+        Future<void>(() => _saveNow());
       }
     }
   }
@@ -102,7 +145,7 @@ class MLStore {
     }
 
     _ratings[songId] = rating;
-    await _save();
+    _save();
   }
 
   void incrementPlayCount(String songId, double? playProgress) {
@@ -249,7 +292,7 @@ class MLStore {
         _profile.dislikedSongs.remove(id);
       }
     }
-    await _save();
+    _save();
   }
 
   /// Clear all ML data (used by full reset).
@@ -257,7 +300,7 @@ class MLStore {
     _ratings.clear();
     _profile = MLProfile();
     _listeningHistory.clear();
-    await _save();
+    _save();
   }
 
   double calculateTrackScore(String songId, {double timeBonus = 0}) {
