@@ -1540,7 +1540,12 @@ class _SettingsSheet extends StatelessWidget {
                               context,
                               listen: false);
                           await playerProvider.stop();
-                          await authProvider.switchProfile(profile);
+                          final ok = await authProvider.switchProfile(profile);
+                          if (!ok) {
+                            // Пароль профиля потерян/устарел — на экран входа
+                            // с уже заполненной формой, чтобы ввести пароль.
+                            await authProvider.switchToServer();
+                          }
                         },
                       );
                     }).toList(),

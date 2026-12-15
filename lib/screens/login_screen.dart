@@ -75,6 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _brainExpanded = false;
   bool _brainBusy = false;
   String? _brainStatus;
+  bool _pendingProfileApplied = false;
 
   @override
   void initState() {
@@ -92,6 +93,33 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Профиль, для которого не нашёлся пароль: форма уже заполнена,
+    // пользователю остаётся ввести пароль.
+    if (!_pendingProfileApplied) {
+      _pendingProfileApplied = true;
+      try {
+        final auth = Provider.of<AuthProvider>(context, listen: false);
+        final pending = auth.pendingProfileForLogin;
+        if (pending != null) {
+          auth.clearPendingProfileForLogin();
+          _serverController.text = pending.serverUrl;
+          _usernameController.text = pending.username;
+          _passwordController.clear();
+          _profileNameController.text = pending.name ?? '';
+          _serverFamily =
+              pending.serverFamily == 'jellyfin' ? 'jellyfin' : 'subsonic';
+          final apiKey = (pending.subsonicApiKey ?? '').trim();
+          _useApiKeyAuth = apiKey.isNotEmpty;
+          _apiKeyController.text = apiKey;
+          _loginError = 'Введите пароль для профиля ${pending.username} — '
+              'он не был сохранён на устройстве.';
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (apiKey.isEmpty) _passwordFocusNode.requestFocus();
+          });
+        }
+      } catch (_) {}
+    }
     if (_brainInit) return;
     _brainInit = true;
     try {
@@ -845,6 +873,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       );
                       final ok = await authProvider.switchProfile(profile);
                       if (!mounted || ok) return;
+                      authProvider.clearPendingProfileForLogin();
                       // Не вышло (например, пароль профиля не сохранился):
                       // подставляем адрес/логин в форму — останется ввести
                       // пароль и нажать «Подключиться», профиль обновится.

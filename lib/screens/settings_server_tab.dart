@@ -644,7 +644,12 @@ class _SettingsServerTabState extends State<SettingsServerTab> {
                                   final playerProvider =
                                       Provider.of<PlayerProvider>(context, listen: false);
                                   await playerProvider.stop();
-                                  await authProvider.switchProfile(profile);
+                                  final ok = await authProvider.switchProfile(profile);
+                                  if (!ok) {
+                                    // Пароль профиля потерян/устарел — на экран
+                                    // входа с заполненной формой, ввести пароль.
+                                    await authProvider.switchToServer();
+                                  }
                                 }
                               },
                       );

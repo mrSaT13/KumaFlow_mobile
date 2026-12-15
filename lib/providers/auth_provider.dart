@@ -41,6 +41,14 @@ class AuthProvider extends ChangeNotifier {
   String? _lastError;
   String? get lastError => _lastError;
 
+  /// Профиль, для которого не нашёлся сохранённый пароль: экран входа
+  /// откроется с уже заполненными URL/логином и попросит ввести пароль.
+  ServerConfig? _pendingProfileForLogin;
+  ServerConfig? get pendingProfileForLogin => _pendingProfileForLogin;
+  void clearPendingProfileForLogin() {
+    _pendingProfileForLogin = null;
+  }
+
   Future<void> _loadSavedConfig() async {
     final config = await _storageService.getServerConfig();
     if (config != null && config.isValid) {
@@ -550,6 +558,7 @@ class AuthProvider extends ChangeNotifier {
           }
         }
         _config = updatedConfig;
+        _pendingProfileForLogin = null;
         await _storageService.saveServerConfig(updatedConfig);
         if (updatedConfig.username.trim().isNotEmpty) {
           await _storageService.saveUsername(updatedConfig.username);
@@ -711,6 +720,7 @@ class AuthProvider extends ChangeNotifier {
       _lastError =
           'Пароль профиля не сохранён на устройстве — введите пароль заново.';
       _error = _lastError;
+      _pendingProfileForLogin = target;
       debugPrint('[Auth] switchProfile: no saved secret for '
           '${target.serverUrl} user=${target.username}');
       notifyListeners();
@@ -720,7 +730,15 @@ class AuthProvider extends ChangeNotifier {
     await _storageService.saveServerConfig(target);
     await _subsonicService.configure(target);
     await _verifyConnection();
-    return _state == AuthState.authenticated;
+    final ok = _state == AuthState.authenticated;
+    if (!ok) {
+      _pendingProfileForLogin = target;
+      if ((_lastError ?? '').toLowerCase().contains('wrong username') ||
+          (_lastError ?? '').toLowerCase().contains('password')) {
+        _error = _lastError;
+      }
+    }
+    return ok;
   }
 
   Future<void> updateSelectedMusicFolderIds(List<String> ids) async {
