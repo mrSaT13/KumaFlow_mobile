@@ -992,7 +992,12 @@ class _ServerUnreachableScreen extends StatelessWidget {
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () async {
                     Navigator.pop(ctx);
-                    await authProvider.switchProfile(profile);
+                    final ok = await authProvider.switchProfile(profile);
+                    if (!ok) {
+                      // Пароль профиля не сохранился/устарел — на экран входа:
+                      // там подставится форма и попросим ввести пароль заново.
+                      await authProvider.switchToServer();
+                    }
                   },
                 );
               }),

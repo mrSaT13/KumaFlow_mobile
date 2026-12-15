@@ -28,6 +28,21 @@ class StorageService {
   static const String _securePrefix = 'kf_server_';
 
   String _secretKey(ServerConfig c) {
+    // Хвостовые слэши не должны менять ключ: профиль, сохранённый как
+    // «https://host/», и активный «https://host» раньше жили под разными
+    // ключами — пароль «терялся» при переключении профиля.
+    var url = c.serverUrl.trim().toLowerCase();
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    final norm = '$url|${c.username.trim()}';
+    final hash = sha256.convert(utf8.encode(norm)).toString();
+    return '$_securePrefix${hash.substring(0, 32)}';
+  }
+
+  /// Старый вариант ключа (без нормализации слэша) — читаем как fallback,
+  /// чтобы не потерять уже сохранённые секреты после обновления.
+  String _legacySecretKey(ServerConfig c) {
     final norm = '${c.serverUrl.trim().toLowerCase()}|${c.username.trim()}';
     final hash = sha256.convert(utf8.encode(norm)).toString();
     return '$_securePrefix${hash.substring(0, 32)}';
@@ -40,14 +55,14 @@ class StorageService {
   Future<bool> _secureWrite(String key, String? value) async {
     try {
       if (value == null || value.isEmpty) {
-        // Пустое значение = «секрета нет» только если хранилище реально
-        // работает. Иначе (keychain заблокирован/недоступен) не трогаем
-        // существующую запись — иначе потеряем пароль на ровном месте.
-        if (!_secureHealthy) return false;
-        await _secure.delete(key: key);
-      } else {
-        await _secure.write(key: key, value: value);
+        // Пустое значение — «нечего писать», а НЕ «удалить секрет».
+        // Раньше _sanitizedJson вызывался после _hydrate, и один неудачный
+        // read (Keystore заблокирован/сбой после обновления) удалял
+        // сохранённый пароль — потом «Wrong username or password» на ровном
+        // месте. Удаление только явное: _forgetSecrets/_clearServerSecrets.
+        return true;
       }
+      await _secure.write(key: key, value: value);
       _secureHealthy = true;
       return true;
     } catch (_) {
@@ -108,15 +123,34 @@ class StorageService {
   Future<ServerConfig> _hydrate(Map<String, dynamic> raw) async {
     var cfg = ServerConfig.fromJson(raw);
     final key = _secretKey(cfg);
+    final legacyKey = _legacySecretKey(cfg);
     final jsonPw = (raw['password'] as String?) ?? '';
     final jsonCert = (raw['clientCertificatePassword'] as String?) ?? '';
     final jsonToken = (raw['apiToken'] as String?) ?? '';
     final jsonApiKey = (raw['subsonicApiKey'] as String?) ?? '';
 
-    var pw = await _secureRead('${key}_pw');
-    var cert = await _secureRead('${key}_cert');
-    var token = await _secureRead('${key}_api_token');
-    var apiKey = await _secureRead('${key}_subsonic_key');
+    // Читаем под текущим ключом, а если нет — под старым (без нормализации
+    // слэша) и переносим. Иначе после обновления пароль «исчезал».
+    Future<String?> readSecret(String suffix) async {
+      var v = await _secureRead('$key$suffix');
+      if (v == null && legacyKey != key) {
+        v = await _secureRead('$legacyKey$suffix');
+        if (v != null && v.isNotEmpty) {
+          final moved = await _secureWrite('$key$suffix', v);
+          if (moved) {
+            try {
+              await _secure.delete(key: '$legacyKey$suffix');
+            } catch (_) {}
+          }
+        }
+      }
+      return v;
+    }
+
+    var pw = await readSecret('_pw');
+    var cert = await readSecret('_cert');
+    var token = await readSecret('_api_token');
+    var apiKey = await readSecret('_subsonic_key');
 
     if (pw == null && jsonPw.isNotEmpty) {
       if (await _secureWrite('${key}_pw', jsonPw)) pw = jsonPw;
@@ -159,10 +193,11 @@ class StorageService {
 
   Future<void> _forgetSecrets(ServerConfig c) async {
     final key = _secretKey(c);
-    await _secureDelete('${key}_pw');
-    await _secureDelete('${key}_cert');
-    await _secureDelete('${key}_api_token');
-    await _secureDelete('${key}_subsonic_key');
+    final legacyKey = _legacySecretKey(c);
+    for (final suf in const ['_pw', '_cert', '_api_token', '_subsonic_key']) {
+      await _secureDelete('$key$suf');
+      if (legacyKey != key) await _secureDelete('$legacyKey$suf');
+    }
   }
 
   Future<void> _clearServerSecrets() async {
@@ -199,10 +234,29 @@ class StorageService {
     return cfg;
   }
 
+  /// Дотянуть секреты (пароль/API-ключ) профиля из secure storage.
+  /// Нужно при переключении профиля: если в объекте пароль пуст
+  /// (сбой чтения/старый формат JSON), читаем ещё раз под текущим и
+  /// старым ключом, прежде чем писать пустоту в активный конфиг.
+  Future<ServerConfig> rehydrateSecrets(ServerConfig profile) async {
+    if (profile.password.isNotEmpty ||
+        (profile.subsonicApiKey ?? '').trim().isNotEmpty) {
+      return profile;
+    }
+    try {
+      return await _hydrate(profile.toJson());
+    } catch (_) {
+      return profile;
+    }
+  }
+
   Future<void> clearServerConfig() async {
     final prefs = await _prefs;
-    final cfg = await getServerConfig();
-    if (cfg != null) await _forgetSecrets(cfg);
+    // НЕ удаляем секреты из secure storage: они общие для активного конфига
+    // и сохранённого профиля (один ключ URL|username). Раньше «сменить
+    // сервер» (switchToServer) чистил их — и после выбора сохранённого
+    // профиля пароль «терялся» → Wrong username or password. Секреты
+    // удаляются только явно: deleteProfile (если это не активный) / clearAll.
     await prefs.remove(_serverConfigKey);
   }
 
@@ -239,7 +293,17 @@ class StorageService {
       (p) => p.serverUrl == config.serverUrl && p.username == config.username,
     );
     await _persistProfiles(profiles);
-    await _forgetSecrets(config);
+    // Не трогаем секреты, если этот же URL|username сейчас активен —
+    // иначе удаление копии профиля обнулит пароль активного сервера.
+    try {
+      final active = await getServerConfig();
+      final sameActive = active != null &&
+          active.serverUrl == config.serverUrl &&
+          active.username == config.username;
+      if (!sameActive) await _forgetSecrets(config);
+    } catch (_) {
+      // оставляем секреты как есть
+    }
   }
 
   Future<void> saveLastPlayed(String songId) async {

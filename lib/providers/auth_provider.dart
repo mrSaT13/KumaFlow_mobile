@@ -175,7 +175,20 @@ class AuthProvider extends ChangeNotifier {
       // а не generic «зависла». Подсказка про браузер/Keenetic:
       // чаще всего это IPv6/DNS или HTTPS через KeenDNS.
       _lastError = pingResult.error;
-      debugPrint('[Auth] Ping failed: $_lastError');
+      final errLow = (pingResult.error ?? '').toLowerCase();
+      final pwEmpty = _config != null &&
+          _config!.password.isEmpty &&
+          (_config!.subsonicApiKey ?? '').trim().isEmpty;
+      debugPrint('[Auth] Ping failed: $_lastError '
+          '(user=${_config?.username} pwLen=${_config?.password.length ?? -1} '
+          'apiKey=${(_config?.subsonicApiKey ?? '').trim().isNotEmpty} '
+          'url=${_config?.effectiveUrl})');
+      // Честная причина вместо серверного «Wrong username or password»:
+      // пароль просто не сохранился/не прочитался из secure storage.
+      if (pwEmpty && errLow.contains('wrong username or password')) {
+        _lastError =
+            'Пароль профиля не сохранён на устройстве — введите пароль заново.';
+      }
 
       // Экран serverUnreachable (с кнопкой офлайна) — СРАЗУ, не после
       // скана кэша: hasOfflineContent подтянем фоном и обновим.
@@ -680,11 +693,34 @@ class AuthProvider extends ChangeNotifier {
   Future<void> deleteProfile(ServerConfig profile) =>
       _storageService.deleteProfile(profile);
 
-  Future<void> switchProfile(ServerConfig profile) async {
-    _config = profile;
-    await _storageService.saveServerConfig(profile);
-    await _subsonicService.configure(profile);
+  Future<bool> switchProfile(ServerConfig profile) async {
+    // Профиль из списка мог прийти без пароля (сбой чтения secure storage
+    // после обновления). Дотягиваем секрет ещё раз; если его нет — не
+    // переключаемся и не портим текущий рабочий конфиг пустым паролем.
+    var target = profile;
+    try {
+      target = await _storageService.rehydrateSecrets(profile);
+    } catch (_) {}
+    final authFamily =
+        target.serverFamily != 'local' && target.serverFamily != 'youtube';
+    final hasSecret = target.password.isNotEmpty ||
+        (target.subsonicApiKey ?? '').trim().isNotEmpty ||
+        (target.serverFamily == 'jellyfin' &&
+            (target.apiToken ?? '').trim().isNotEmpty);
+    if (authFamily && !hasSecret) {
+      _lastError =
+          'Пароль профиля не сохранён на устройстве — введите пароль заново.';
+      _error = _lastError;
+      debugPrint('[Auth] switchProfile: no saved secret for '
+          '${target.serverUrl} user=${target.username}');
+      notifyListeners();
+      return false;
+    }
+    _config = target;
+    await _storageService.saveServerConfig(target);
+    await _subsonicService.configure(target);
     await _verifyConnection();
+    return _state == AuthState.authenticated;
   }
 
   Future<void> updateSelectedMusicFolderIds(List<String> ids) async {

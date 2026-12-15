@@ -843,12 +843,26 @@ class _LoginScreenState extends State<LoginScreen> {
                         context,
                         listen: false,
                       );
-                      await authProvider.switchProfile(profile);
-                      if (mounted && authProvider.error != null) {
-                        setState(
-                          () => _loginError = authProvider.error,
-                        );
-                      }
+                      final ok = await authProvider.switchProfile(profile);
+                      if (!mounted || ok) return;
+                      // Не вышло (например, пароль профиля не сохранился):
+                      // подставляем адрес/логин в форму — останется ввести
+                      // пароль и нажать «Подключиться», профиль обновится.
+                      setState(() {
+                        _serverController.text = profile.serverUrl;
+                        _usernameController.text = profile.username;
+                        _passwordController.clear();
+                        _profileNameController.text = profile.name ?? '';
+                        _serverFamily =
+                            profile.serverFamily == 'jellyfin'
+                                ? 'jellyfin'
+                                : 'subsonic';
+                        final apiKey = (profile.subsonicApiKey ?? '').trim();
+                        _useApiKeyAuth = apiKey.isNotEmpty;
+                        _apiKeyController.text = apiKey;
+                        _loginError = authProvider.lastError ??
+                            'Не удалось войти с профилем — введите пароль.';
+                      });
                     },
                     onProfileDeleted: (profile) async {
                       final authProvider = Provider.of<AuthProvider>(
