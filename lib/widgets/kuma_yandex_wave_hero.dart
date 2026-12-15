@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'dart:async';
 
 import '../models/song.dart';
 import '../providers/library_provider.dart';
@@ -12,8 +13,9 @@ import '../services/player_ui_settings_service.dart';
 import '../services/wave_ai_comment.dart';
 import '../services/wave_identity.dart';
 import 'kumaflow_brain_catalog.dart';
-import 'vibe_wave_background.dart';
-import 'wave/wave_mood.dart' show waveGenreColor;
+import 'wave/kuma_wave_background.dart';
+import 'wave/wave_mood.dart'
+    show waveGenreColor, waveMoodForGenre, buildWaveTrio, defaultWaveTrio;
 
 /// «Моя волна» в стиле Яндекс Музыки: большой blob-фон, крупная надпись,
 /// капсула текущего трека, круглая play-кнопка, строка AI-комментария
@@ -27,6 +29,9 @@ class KumaYandexWaveHero extends StatefulWidget {
   final VoidCallback? onShuffle;
   final VoidCallback? onCustomize;
   final bool isGenerating;
+  /// Высота экрана под шапкой (от экрана главной): hero занимает её целиком,
+  /// чтобы на первом экране не было видно «обреза» следующей секции.
+  final double? viewportHeight;
 
   const KumaYandexWaveHero({
     super.key,
@@ -35,6 +40,7 @@ class KumaYandexWaveHero extends StatefulWidget {
     this.onShuffle,
     this.onCustomize,
     this.isGenerating = false,
+    this.viewportHeight,
   });
 
   @override
@@ -50,11 +56,52 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   double _bpm = 120;
   double _energy = 0.55;
   String? _beatSongId;
+  WaveSeed? _seed;
+  Timer? _catalogRetry;
+  int _catalogRetries = 0;
 
   @override
   void initState() {
     super.initState();
     _loadCatalog();
+    _loadSeed();
+  }
+
+  /// Сид волны («В стиле: артист» / «По треку: трек»): с сервера мозга,
+  /// иначе локальный из prefs. Нужен для заголовка hero.
+  Future<void> _loadSeed() async {
+    WaveSeed? seed;
+    try {
+      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      if (bridge.isActive && !bridge.isOfflineNow) {
+        seed = await bridge
+            .fetchWaveSeed()
+            .timeout(const Duration(seconds: 4));
+      }
+    } catch (_) {}
+    seed ??= await readWaveSeed();
+    if (!mounted) return;
+    setState(() => _seed = seed);
+  }
+
+  String _heroTitle(PlayerProvider player) {
+    final q = (player.currentQueueName ?? '').trim();
+    String raw = '';
+    if (q.startsWith('В стиле:') || q.startsWith('По треку:')) {
+      raw = q;
+    } else if (q.isEmpty || isWavePlaylistName(q)) {
+      raw = seedLabel(_seed);
+    }
+    if (raw.isEmpty) return 'Моя волна';
+    if (raw.startsWith('В стиле:')) {
+      final name = raw.substring('В стиле:'.length).trim();
+      return name.isEmpty ? 'Моя волна' : 'Моя волна по артисту: $name';
+    }
+    if (raw.startsWith('По треку:')) {
+      final name = raw.substring('По треку:'.length).trim();
+      return name.isEmpty ? 'Моя волна' : 'Моя волна по треку: $name';
+    }
+    return raw;
   }
 
   @override
@@ -70,20 +117,48 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     } catch (_) {
       return;
     }
-    if (!bridge.isActive || bridge.isOfflineNow) return;
+    if (!bridge.isActive || bridge.isOfflineNow) {
+      _scheduleCatalogRetry();
+      return;
+    }
     try {
       final cat = await bridge.fetchCatalog();
-      if (!mounted || cat == null) return;
+      if (!mounted) return;
       final cards = <BrainCatalogCard>[];
-      for (final s in cat.sections) {
-        for (final c in s.cards) {
-          if (c.ready) cards.add(c);
+      if (cat != null) {
+        for (final s in cat.sections) {
+          for (final c in s.cards) {
+            if (c.ready) cards.add(c);
+            if (cards.length >= 16) break;
+          }
           if (cards.length >= 16) break;
         }
-        if (cards.length >= 16) break;
       }
-      setState(() => _cards = cards);
-    } catch (_) {}
+      if (cards.isNotEmpty) {
+        setState(() => _cards = cards);
+      } else {
+        _scheduleCatalogRetry();
+      }
+    } catch (_) {
+      _scheduleCatalogRetry();
+    }
+  }
+
+  /// Каталог KumaFlow Brain мог не ответить на старте (сеть/VPN/мозг ещё
+  /// поднимается) — пробуем ещё пару раз, чтобы капсулы появились.
+  void _scheduleCatalogRetry() {
+    if (!mounted || _cards.isNotEmpty || _catalogRetries >= 3) return;
+    _catalogRetries++;
+    _catalogRetry?.cancel();
+    _catalogRetry = Timer(const Duration(seconds: 20), () {
+      if (mounted) _loadCatalog();
+    });
+  }
+
+  @override
+  void dispose() {
+    _catalogRetry?.cancel();
+    super.dispose();
   }
 
   void _maybeLoadComment(Song? song) {
@@ -163,7 +238,9 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     // а лучи/анимация получают всё пространство.
     final cardHeight = isLandscape
         ? (size.height * 0.9).clamp(260.0, 420.0)
-        : (size.height * 0.64).clamp(430.0, 680.0);
+        : (widget.viewportHeight != null && widget.viewportHeight! > 240
+            ? widget.viewportHeight!
+            : (size.height * 0.64).clamp(430.0, 680.0));
 
     return Consumer<PlayerProvider>(
       builder: (context, player, _) {
@@ -180,6 +257,53 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           heroIds: [for (final s in waveSongs) s.id],
           queueName: player.currentQueueName,
         );
+
+        // Капсулы настроений: из каталога KumaFlow Brain, а если он
+        // недоступен/пуст — встроенный набор, чтобы дуга была всегда.
+        final arcBubbles = <_ArcBubble>[
+          for (final c in _cards.take(5))
+            _ArcBubble(
+              title: c.title,
+              c1: _hslColor(c.paletteFrom, 220),
+              c2: _hslColor(c.paletteTo, 268),
+              busy: _busyCard == c.id,
+              onTap: () => _playCard(c),
+            ),
+        ];
+        if (arcBubbles.isEmpty) {
+          arcBubbles.addAll(<_ArcBubble>[
+            _ArcBubble(
+              title: 'Моя волна',
+              c1: const Color(0xFF7C3AED),
+              c2: const Color(0xFF2563EB),
+              onTap: widget.onPlay,
+            ),
+            _ArcBubble(
+              title: 'Счастливое',
+              c1: const Color(0xFF22C55E),
+              c2: const Color(0xFF0EA5E9),
+              onTap: widget.onShuffle ?? widget.onPlay,
+            ),
+            _ArcBubble(
+              title: 'Спокойное',
+              c1: const Color(0xFF0EA5E9),
+              c2: const Color(0xFF1E3A8A),
+              onTap: widget.onCustomize ?? widget.onPlay,
+            ),
+            _ArcBubble(
+              title: 'Грустное',
+              c1: const Color(0xFF16A34A),
+              c2: const Color(0xFF065F46),
+              onTap: widget.onCustomize ?? widget.onPlay,
+            ),
+            _ArcBubble(
+              title: 'Бодрое',
+              c1: const Color(0xFFF97316),
+              c2: const Color(0xFFDB2777),
+              onTap: widget.onShuffle ?? widget.onPlay,
+            ),
+          ]);
+        }
 
         return Container(
           margin: EdgeInsets.zero,
@@ -209,26 +333,16 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                         ),
                       );
                     }
-                    return VibeWaveBackground(
-                      accent: accent,
-                      genre: commentSong?.genre,
-                      energy: _energy,
-                      bpm: _bpm,
-                      isPlaying: player.isPlaying,
+                    // Не фрагментный шейдер: fbm-шейдер на средних GPU давал
+                    // 3–5 fps («слайд-шоу»). Градиентные блобы (V2-пайплайн)
+                    // аппаратно дешёвые и идут плавно.
+                    return KumaWaveBackground(
+                      alive: true,
+                      playing: player.isPlaying,
                       dark: true,
-                      fallback: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: const Alignment(-0.2, -0.4),
-                            radius: 1.2,
-                            colors: [
-                              accent.withValues(alpha: 0.95),
-                              const Color(0xFF4C1D95),
-                              const Color(0xFF05050A),
-                            ],
-                          ),
-                        ),
-                      ),
+                      trio: buildWaveTrio(accent, true) ?? defaultWaveTrio,
+                      mood: waveMoodForGenre(commentSong?.genre),
+                      enabledFx: PlayerUiSettingsService().getWaveFxEnabled(),
                     );
                   },
                 ),
@@ -256,16 +370,25 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Expanded(
-                          child: Text(
-                            'Моя волна',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.8,
-                            ),
+                        Expanded(
+                          child: Builder(
+                            builder: (_) {
+                              final heroTitle = _heroTitle(player);
+                              return Text(
+                                heroTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: heroTitle.length > 22 ? 21 : 28,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.8,
+                                  height: 1.08,
+                                ),
+                              );
+                            },
                           ),
                         ),
                         if (widget.onCustomize != null)
@@ -375,17 +498,13 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
               ),
               // Круговой «полукруг» типов волны (как в Yandex Music): пузыри
               // стоят дугой у нижнего края, крайние мягко уходят за экран.
-              if (_cards.isNotEmpty)
+              if (arcBubbles.isNotEmpty)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   height: 240,
-                  child: _WaveArcCards(
-                    cards: _cards,
-                    busyId: _busyCard,
-                    onTap: _playCard,
-                  ),
+                  child: _WaveArcCards(items: arcBubbles),
                 ),
             ],
           ),
@@ -421,15 +540,24 @@ Color _hslColor(String raw, double fallbackHue) {
 /// Пузыри типов волны дугой у нижнего края hero — ближе к референсу:
 /// крупные перекрывающиеся круглые блобы, центральные больше, крайние ниже
 /// и уходят за край экрана, сверху «вылезают» объёмные эмодзи-глифы.
-class _WaveArcCards extends StatelessWidget {
-  final List<BrainCatalogCard> cards;
-  final String? busyId;
-  final void Function(BrainCatalogCard) onTap;
-  const _WaveArcCards({
-    required this.cards,
+class _ArcBubble {
+  final String title;
+  final Color c1;
+  final Color c2;
+  final VoidCallback onTap;
+  final bool busy;
+  const _ArcBubble({
+    required this.title,
+    required this.c1,
+    required this.c2,
     required this.onTap,
-    this.busyId,
+    this.busy = false,
   });
+}
+
+class _WaveArcCards extends StatelessWidget {
+  final List<_ArcBubble> items;
+  const _WaveArcCards({required this.items});
 
   static const Map<String, IconData> _icons = {
     'счаст': Icons.wb_sunny_rounded,
@@ -470,7 +598,7 @@ class _WaveArcCards extends StatelessWidget {
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final w = constraints.maxWidth;
-        final list = cards.take(5).toList();
+        final list = items.take(5).toList();
         final n = list.length;
         if (n == 0) return const SizedBox.shrink();
         // Крупные блобы: центральный ~45% ширины, крайние меньше.
@@ -501,17 +629,17 @@ class _WaveArcCards extends StatelessWidget {
           final rel = i - (n - 1) / 2;
           // Центр выше, края ниже — дуга; крайние мягко уходят за экран.
           final dy = rel.abs() * rel.abs() * base * 0.10;
-          final card = list[i];
-          final busy = busyId == card.id;
-          final c1 = _hslColor(card.paletteFrom, 220);
-          final c2 = _hslColor(card.paletteTo, 268);
+          final item = list[i];
+          final busy = item.busy;
+          final c1 = item.c1;
+          final c2 = item.c2;
           positioned[i] = Positioned(
             left: xs[i],
             bottom: 2 - dy,
             width: s,
             height: s,
             child: GestureDetector(
-              onTap: () => onTap(card),
+              onTap: item.onTap,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -547,7 +675,7 @@ class _WaveArcCards extends StatelessWidget {
                     child: Transform.rotate(
                       angle: (i - (n - 1) / 2) * 0.06,
                       child: Icon(
-                        _iconFor(card.title),
+                        _iconFor(item.title),
                         size: s * 0.34,
                         color: Colors.white.withValues(alpha: 0.96),
                         shadows: const [
@@ -566,7 +694,7 @@ class _WaveArcCards extends StatelessWidget {
                     right: s * 0.12,
                     bottom: s * 0.13,
                     child: Text(
-                      card.title,
+                      item.title,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,

@@ -401,7 +401,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final intensity =
         context.select<ThemeService, double>((t) => t.gradientIntensity);
 
-    return Stack(
+    return LayoutBuilder(builder: (context, constraints) {
+      // Полная высота области главной под шапкой (без системного статус-бара
+      // и SliverAppBar 44): hero занимает её целиком по высоте, а не 64%.
+      final double heroViewportH = constraints.maxHeight -
+          MediaQuery.of(context).padding.top -
+          44.0;
+      return Stack(
       children: [
         // Gradient background (outside Scaffold) - longer, more visible
         Positioned.fill(
@@ -980,6 +986,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         KumaYandexWaveHero(
                                           songs: displaySongs,
                                           isGenerating: _waveGenerating,
+                                          viewportHeight: heroViewportH,
                                           onPlay: playWave,
                                           onShuffle: shuffleWave,
                                           onCustomize: () =>
@@ -2119,6 +2126,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
       ],
     );
+    });
   }
 
   /// Матовая панель быстрых действий под стрелкой в шапке.

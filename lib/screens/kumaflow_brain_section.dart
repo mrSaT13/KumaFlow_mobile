@@ -5,7 +5,6 @@ import '../services/kumaflow_brain/kumaflow_brain_settings.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
 import '../services/kumaflow_brain/kumaflow_brain_client.dart';
 import '../services/subsonic_service.dart';
-import 'kumaflow_brain_screen.dart';
 
 /// KumaFlow Brain: тумблер (по умолчанию ВЫКЛ = чисто локально) + URL.
 /// user_id = uuid из POST /api/users/by-credentials (создать 1 раз, сохранить).
@@ -402,19 +401,6 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
                 color: isDark ? Colors.white54 : Colors.black54),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: !bridge.isActive
-                  ? null
-                  : () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                            builder: (_) => const KumaFlowBrainScreen()),
-                      ),
-              icon: const Icon(Icons.psychology_rounded, size: 16),
-                label: const Text('Открыть экраны KumaFlow Brain'),
-            ),
-          ),
           if (_busy) const LinearProgressIndicator(),
           if (_status != null) ...[
             const SizedBox(height: 6),

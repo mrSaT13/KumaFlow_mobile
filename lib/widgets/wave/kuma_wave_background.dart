@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, ValueNotifier;
 import 'package:flutter/material.dart';
 import '../../services/wave_energy_service.dart';
 import 'wave_mood.dart';
@@ -36,7 +36,7 @@ class KumaWaveBackground extends StatefulWidget {
 }
 
 class _KumaWaveBackgroundState extends State<KumaWaveBackground>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _loop;
   late final AnimationController _mix;
   List<Color> _fromTrio = defaultWaveTrio;
@@ -44,16 +44,27 @@ class _KumaWaveBackgroundState extends State<KumaWaveBackground>
   // поверх нового, смена жанра не щёлкает.
   WaveMood? _prevMood;
   late final AnimationController _fade;
+  final ValueNotifier<int> _frame = ValueNotifier<int>(0);
+  int _lastFrameMs = 0;
 
   @override
   void initState() {
     super.initState();
     _fromTrio = widget.trio;
-    // Один тикер ~60fps на всё (как rAF на ПК).
+    // Один тикер на всё, но перерисовку ограничиваем ~30 fps: на 120 Гц
+    // экранах (Samsung) 60 полных перерисовок фона заметно грели GPU и
+    // подтормаживали скролл. Мягким блобам 30 fps достаточно.
     _loop = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 60),
     );
+    _loop.addListener(() {
+      final ms = DateTime.now().millisecondsSinceEpoch;
+      if (ms - _lastFrameMs >= 32) {
+        _lastFrameMs = ms;
+        _frame.value++;
+      }
+    });
     _mix = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 700),
@@ -119,6 +130,7 @@ class _KumaWaveBackgroundState extends State<KumaWaveBackground>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _frame.dispose();
     _loop.dispose();
     _mix.dispose();
     _fade.dispose();
@@ -131,7 +143,7 @@ class _KumaWaveBackgroundState extends State<KumaWaveBackground>
         widget.enabledFx.contains(widget.mood) ? widget.mood : WaveMood.none;
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge([_loop, _mix, _fade]),
+        animation: Listenable.merge([_frame, _mix, _fade]),
         builder: (_, __) {
           final t = _loop.value * 60.0; // секунды с запуска тикера
           final mix = _mix.value.clamp(0.0, 1.0);
