@@ -425,7 +425,7 @@ class KumaFlowBrainClient {
         'rebuild_reason': rebuildReason,
       if (changeReason != null && changeReason.isNotEmpty)
         'change_reason': changeReason,
-    });
+    }, const Duration(seconds: 90));
   }
 
   /// Каталог готовых волн KFB (сервер 0.5.2+): разделы и карточки-пресеты.
