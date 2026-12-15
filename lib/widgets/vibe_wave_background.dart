@@ -191,12 +191,18 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
   }
 
   void _onTick(Duration elapsed) {
-    // Цель ~30fps как targetFps движка на ПК.
+    // Цель ~20fps как targetFps движка на ПК. Важно: _lastTick обновляем
+    // только когда реально рисуем новый кадр. Раньше он обновлялся каждый
+    // vsync, dt всегда был ~16мс < 42мс, и кадры почти не обновлялись —
+    // анимация замирала и дёргалась рывками.
     final last = _lastTick;
-    _lastTick = elapsed;
-    if (last == null) return;
+    if (last == null) {
+      _lastTick = elapsed;
+      return;
+    }
     final dt = (elapsed - last).inMicroseconds / 1e6;
-    if (dt < 0.042) return; // ~24fps — хватает для плавности, легче для GPU
+    if (dt < 0.048) return;
+    _lastTick = elapsed;
     final active = _visible && _appActive;
     final speed = (widget.isPlaying ? widget.speed : widget.speed * 0.6) * 2.5;
     _time += dt.clamp(0.0, 0.05) * speed;
@@ -248,7 +254,7 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
             // по большей стороне, визуально разницы почти нет.
             final w = constraints.maxWidth;
             final h = constraints.maxHeight;
-            const maxSide = 480.0;
+            const maxSide = 320.0;
             final longest = w > h ? w : h;
             final scale = (longest > maxSide && longest > 0)
                 ? (maxSide / longest)
