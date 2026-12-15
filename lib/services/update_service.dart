@@ -175,6 +175,9 @@ class UpdateService {
 
   static String stripMarkdown(String md) {
     return md
+        // HTML из GitHub-release (например <img width=... src=...>) — в
+        // диалоге обновления он показывался сырым текстом.
+        .replaceAll(RegExp(r'<[^>]*>'), '')
         .replaceAll(RegExp(r'^#{1,6}\s+', multiLine: true), '')
         .replaceAllMapped(RegExp(r'\*\*(.*?)\*\*'), (m) => m.group(1) ?? '')
         .replaceAllMapped(RegExp(r'\*(.*?)\*'), (m) => m.group(1) ?? '')

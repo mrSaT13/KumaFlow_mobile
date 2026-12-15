@@ -287,38 +287,59 @@ class MusicService : MediaBrowserServiceCompat() {
     }
 
     private fun getRootItems(): List<MediaBrowserCompat.MediaItem> {
-        return listOf(
-            createBrowsableMediaItem(
-                MEDIA_ID_WAVE,
-                "Моя волна",
-                "Персональный микс • ИИ",
-                R.drawable.ic_songs
-            ),
-            createBrowsableMediaItem(
-                MEDIA_ID_RECENT,
-                "Недавние",
-                "Недавно играло",
-                R.drawable.ic_recent
-            ),
-            createBrowsableMediaItem(
-                MEDIA_ID_ALBUMS,
-                "Альбомы",
-                "Ваша коллекция",
-                R.drawable.ic_albums
-            ),
-            createBrowsableMediaItem(
-                MEDIA_ID_ARTISTS,
-                "Артисты",
-                "Поиск по артисту",
-                R.drawable.ic_artists
-            ),
-            createBrowsableMediaItem(
-                MEDIA_ID_PLAYLISTS,
-                "Плейлисты",
-                "Ваши подборки",
-                R.drawable.ic_playlists
+        val items = mutableListOf<MediaBrowserCompat.MediaItem>()
+        // Первым — PLAYABLE «продолжить последний трек»: Samsung ResumeMedia-
+        // Browser и медиа-виджет часов ищут в корне именно playable-элемент.
+        try {
+            val p = getSharedPreferences("kumaflow_widget", Context.MODE_PRIVATE)
+            val lastId = p.getString("last_song_id", null)
+            if (!lastId.isNullOrEmpty()) {
+                items.add(
+                    createPlayableMediaItem(
+                        lastId,
+                        p.getString("last_title", "") ?: "",
+                        p.getString("last_artist", "") ?: "",
+                        p.getString("last_album", "") ?: "",
+                        p.getString("last_cover", null)
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        items.addAll(
+            listOf(
+                createBrowsableMediaItem(
+                    MEDIA_ID_WAVE,
+                    "Моя волна",
+                    "Персональный микс • ИИ",
+                    R.drawable.ic_songs
+                ),
+                createBrowsableMediaItem(
+                    MEDIA_ID_RECENT,
+                    "Недавние",
+                    "Недавно играло",
+                    R.drawable.ic_recent
+                ),
+                createBrowsableMediaItem(
+                    MEDIA_ID_ALBUMS,
+                    "Альбомы",
+                    "Ваша коллекция",
+                    R.drawable.ic_albums
+                ),
+                createBrowsableMediaItem(
+                    MEDIA_ID_ARTISTS,
+                    "Артисты",
+                    "Поиск по артисту",
+                    R.drawable.ic_artists
+                ),
+                createBrowsableMediaItem(
+                    MEDIA_ID_PLAYLISTS,
+                    "Плейлисты",
+                    "Ваши подборки",
+                    R.drawable.ic_playlists
+                )
             )
         )
+        return items
     }
 
     private fun createBrowsableMediaItem(
@@ -615,6 +636,23 @@ class MusicService : MediaBrowserServiceCompat() {
         currentDuration = duration
         currentPosition = position
         isPlaying = playing
+
+        // Запоминаем последний трек: Samsung/часы при «Воспроизвести музыку»
+        // листают root MediaBrowserService и ищут PLAYABLE-элемент. Раньше в
+        // корне были только категории (все BROWSABLE) — отсюда «нет
+        // поддерживаемых приложений».
+        if (songId != null && songId.isNotEmpty) {
+            try {
+                getSharedPreferences("kumaflow_widget", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("last_song_id", songId)
+                    .putString("last_title", title)
+                    .putString("last_artist", artist)
+                    .putString("last_album", album)
+                    .putString("last_cover", artworkUrl)
+                    .apply()
+            } catch (_: Exception) {}
+        }
 
         if (metadataChanged) {
             updateMediaSessionMetadata()
@@ -1076,6 +1114,7 @@ class MusicService : MediaBrowserServiceCompat() {
     private inner class MediaSessionCallback : MediaSessionCompat.Callback() {
         override fun onPlay() {
             AndroidAutoPlugin.sendCommand("play", null)
+            openAppIfFlutterSleeping()
         }
 
         override fun onPause() {
@@ -1101,12 +1140,17 @@ class MusicService : MediaBrowserServiceCompat() {
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             mediaId?.let {
                 AndroidAutoPlugin.sendCommand("playFromMediaId", mapOf("mediaId" to it))
+                // Холодный старт (Samsung «Воспроизвести музыку» / часы):
+                // Flutter ещё не поднят, команда уйдёт в пустоту — открываем
+                // приложение, чтобы пользователь/очередь продолжили.
+                openAppIfFlutterSleeping()
             }
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             val q = query?.trim() ?: ""
             AndroidAutoPlugin.sendCommand("playFromSearch", mapOf("query" to q))
+            openAppIfFlutterSleeping()
         }
 
         // Like/Dislike for lock screen
@@ -1123,6 +1167,18 @@ class MusicService : MediaBrowserServiceCompat() {
                 else -> super.onCustomAction(action, extras)
             }
         }
+    }
+
+    /// Если Flutter не подключён к каналу (процесс поднят только ради
+    /// MediaBrowserService), команда play уйдёт в пустоту — открываем app.
+    private fun openAppIfFlutterSleeping() {
+        if (AndroidAutoPlugin.isFlutterAttached()) return
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)
+                ?: return
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Exception) {}
     }
 
     fun setRemoteVolume(isRemote: Boolean, currentVolume: Int) {

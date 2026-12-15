@@ -242,6 +242,9 @@ object AndroidAutoPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         
         eventSink?.success(data)
     }
+
+    /** Flutter-движок ждёт команды? Если нет — события уходят в никуда. */
+    fun isFlutterAttached(): Boolean = eventSink != null
     
     /** Request library data from Flutter. Called when MusicService is ready but has no data yet. */
     fun requestLibraryData() {

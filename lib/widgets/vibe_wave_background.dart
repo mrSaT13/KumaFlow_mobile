@@ -240,22 +240,52 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: RepaintBoundary(
-        child: AnimatedBuilder(
-          animation: _frame,
-          builder: (ctx, _) {
-            return CustomPaint(
-              painter: _VibePainter(
-                program: _program!,
-                fragTime: _time,
-                accent: widget.accent,
-                genre: widget.genre,
-                energy: _energyShown.clamp(0.0, 1.0),
-                bpm: widget.bpm.clamp(60.0, 200.0),
-                playing: widget.isPlaying,
-                dark: widget.dark,
-                like: widget.like,
-              ),
-              size: Size.infinite,
+        child: LayoutBuilder(
+          builder: (ctx, constraints) {
+            // Шейдер дорогой: рисуем его в уменьшенном буфере и растягиваем.
+            // Полное разрешение 1080×1500 на 24 fps давало просадки и лаги
+            // интерфейса на средних GPU; мягкому blob-фону хватает ~480 px
+            // по большей стороне, визуально разницы почти нет.
+            final w = constraints.maxWidth;
+            final h = constraints.maxHeight;
+            const maxSide = 480.0;
+            final longest = w > h ? w : h;
+            final scale = (longest > maxSide && longest > 0)
+                ? (maxSide / longest)
+                : 1.0;
+            final sw = w * scale;
+            final sh = h * scale;
+            return AnimatedBuilder(
+              animation: _frame,
+              builder: (ctx, _) {
+                final paint = SizedBox(
+                  width: sw,
+                  height: sh,
+                  child: CustomPaint(
+                    painter: _VibePainter(
+                      program: _program!,
+                      fragTime: _time,
+                      accent: widget.accent,
+                      genre: widget.genre,
+                      energy: _energyShown.clamp(0.0, 1.0),
+                      bpm: widget.bpm.clamp(60.0, 200.0),
+                      playing: widget.isPlaying,
+                      dark: widget.dark,
+                      like: widget.like,
+                    ),
+                    size: Size(sw, sh),
+                  ),
+                );
+                if (scale >= 0.999) return paint;
+                // FittedBox даёт ребёнку свободные ограничения → шейдер
+                // действительно рисуется в sw×sh и растягивается на hero.
+                return ClipRect(
+                  child: FittedBox(
+                    fit: BoxFit.fill,
+                    child: paint,
+                  ),
+                );
+              },
             );
           },
         ),

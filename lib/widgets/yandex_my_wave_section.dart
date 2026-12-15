@@ -114,7 +114,7 @@ class _YandexMyWaveSectionState extends State<YandexMyWaveSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Яндекс Музыка Волна',
+                        'KumaFlow Волна',
                         style: TextStyle(
                           fontSize: widget.isDesktop ? 18 : 16,
                           fontWeight: FontWeight.bold,
@@ -127,7 +127,7 @@ class _YandexMyWaveSectionState extends State<YandexMyWaveSection> {
                             ? 'Генерация персонального микса...'
                             : _hasError
                                 ? 'Нажмите для повтора'
-                                : 'Персональный микс из Яндекс Музыки',
+                                : 'Персональный микс на каждый день',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Colors.white54 : Colors.black54,

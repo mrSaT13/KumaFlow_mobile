@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -692,18 +693,111 @@ class _HomeScreenState extends State<HomeScreen> {
                             }
                             _cachedAiMix = aiMix;
                             _cachedAiMixName = 'AI Mix';
-                            if (aiMix.isNotEmpty && AiService().isConfigured) {
-                              final ai = AiService();
+                            if (aiMix.isNotEmpty) {
+                              // Название микса: сначала кэш (12ч), потом LLM
+                              // KumaFlow Brain, и только затем локальный AI.
+                              final mixCacheKey =
+                                  '${aiMix.length}|${aiMix.take(3).map((s) => s.id).join(',')}';
                               Future(() async {
+                                String? aiName;
+                                const ttlMs = 12 * 60 * 60 * 1000;
+                                // 1) кэш названий.
                                 try {
-                                  final aiName = await ai.generateMixName(aiMix,
-                                      hint: 'AI mix');
-                                  if (mounted &&
-                                      _lastRandomKey == key &&
-                                      aiName.isNotEmpty) {
-                                    setState(() => _cachedAiMixName = aiName);
+                                  final p =
+                                      await SharedPreferences.getInstance();
+                                  final raw = p.getString('ai_mix_name_v1');
+                                  if (raw != null && raw.isNotEmpty) {
+                                    final j = jsonDecode(raw);
+                                    if (j is Map) {
+                                      final e = j[mixCacheKey];
+                                      if (e is Map) {
+                                        final ts = e['ts'] is num
+                                            ? (e['ts'] as num).toInt()
+                                            : 0;
+                                        final t = (e['name'] ?? '').toString();
+                                        if (t.isNotEmpty &&
+                                            DateTime.now()
+                                                    .millisecondsSinceEpoch -
+                                                ts <
+                                                ttlMs) {
+                                          aiName = t;
+                                        }
+                                      }
+                                    }
                                   }
                                 } catch (_) {}
+                                // 2) LLM мозга.
+                                if (aiName == null) {
+                                  try {
+                                    final client = Provider.of<
+                                            KumaFlowBrainBridge>(context,
+                                        listen: false)
+                                        .client;
+                                    if (client != null) {
+                                      final artists = aiMix
+                                          .take(6)
+                                          .map((s) => s.artist ?? '')
+                                          .where((a) => a.isNotEmpty)
+                                          .toSet()
+                                          .join(', ');
+                                      aiName = await client.chatText(
+                                        'Придумай короткое название (2–4 слова, '
+                                        'без кавычек и эмодзи) для персонального '
+                                        'музыкального микса. Исполнители: $artists. '
+                                        'Только название.',
+                                        maxTokens: 40,
+                                        temperature: 0.9,
+                                      );
+                                    }
+                                  } catch (_) {}
+                                }
+                                // 3) локальный AI (свои ключи).
+                                if (aiName == null &&
+                                    AiService().isConfigured) {
+                                  try {
+                                    aiName = await AiService()
+                                        .generateMixName(aiMix, hint: 'AI mix');
+                                  } catch (_) {}
+                                }
+                                var name = (aiName ?? '')
+                                    .trim()
+                                    .replaceAll(RegExp(r'["«»\n]'), ' ');
+                                name = name.replaceAll(RegExp(r'\s+'), ' ').trim();
+                                if (name.length > 40) {
+                                  name = name.substring(0, 40).trim();
+                                }
+                                if (name.isEmpty) return;
+                                // Кэшируем, чтобы не дёргать LLM каждый старт.
+                                try {
+                                  final p =
+                                      await SharedPreferences.getInstance();
+                                  Map<String, dynamic> cache = {};
+                                  final raw = p.getString('ai_mix_name_v1');
+                                  if (raw != null && raw.isNotEmpty) {
+                                    final j = jsonDecode(raw);
+                                    if (j is Map) {
+                                      cache = Map<String, dynamic>.from(j);
+                                    }
+                                  }
+                                  cache[mixCacheKey] = {
+                                    'ts': DateTime.now().millisecondsSinceEpoch,
+                                    'name': name,
+                                  };
+                                  if (cache.length > 40) {
+                                    final keys = cache.keys.toList();
+                                    for (final k
+                                        in keys.take(cache.length - 40)) {
+                                      cache.remove(k);
+                                    }
+                                  }
+                                  await p.setString(
+                                      'ai_mix_name_v1', jsonEncode(cache));
+                                } catch (_) {}
+                                if (mounted &&
+                                    _lastRandomKey == key &&
+                                    name.isNotEmpty) {
+                                  setState(() => _cachedAiMixName = name);
+                                }
                               });
                             }
                           } else {

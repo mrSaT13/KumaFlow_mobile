@@ -262,6 +262,36 @@ class KumaFlowBrainClient {
   Future<Map<String, dynamic>> getProfile(String userId) =>
       _get('/api/users/$userId/profile');
 
+  /// Короткий текст от LLM мозга (комментарий волны, название микса).
+  /// Сначала новый `POST /api/ai/chat`, иначе `POST /api/settings/ai/test`
+  /// (он есть в текущих сборках мозга: принимает prompt, отдаёт response).
+  /// null = мозг выключен/не настроен/ошибка — вызывающий берёт локальный AI.
+  Future<String?> chatText(
+    String prompt, {
+    int maxTokens = 200,
+    double temperature = 0.6,
+  }) async {
+    final p = prompt.trim();
+    if (p.isEmpty) return null;
+    try {
+      final r = await _post('/api/ai/chat', {
+        'prompt': p,
+        'max_tokens': maxTokens,
+        'temperature': temperature,
+      });
+      final t = (r['text'] ?? r['response'] ?? '').toString().trim();
+      if (r['ok'] != false && t.isNotEmpty) return t;
+    } catch (_) {}
+    try {
+      final r = await _post('/api/settings/ai/test', {'prompt': p});
+      if (r['ok'] == true) {
+        final t = (r['response'] ?? '').toString().trim();
+        if (t.isNotEmpty) return t;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Map<String, dynamic>> getHistory(String userId,
       {int limit = 50, int offset = 0}) {
     return _get(
