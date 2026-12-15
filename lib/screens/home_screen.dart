@@ -51,6 +51,8 @@ import 'sonar_screen.dart';
 import 'remote_control_screen.dart';
 import '../services/remote_control/remote_client.dart';
 import '../services/remote_control/remote_discovery.dart';
+import '../widgets/kumaflow_brain_catalog.dart';
+import '../widgets/kuma_yandex_wave_hero.dart';
 import 'artist_screen.dart';
 import 'playlist_screen.dart';
 import 'history_screen.dart';
@@ -747,6 +749,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Каталог готовых волн KFB (компактная лента).
+                            // В Яндекс-виде капсулы уже внутри hero.
+                            if (!PlayerUiSettingsService()
+                                .getHomeMyWaveYandex())
+                              const KumaFlowBrainCatalogBlock(compact: true),
                             // Hero: Моя волна. V1 (KION) и V2 (как на ПК) — независимые
                             // тумблеры: выключенный KION больше не гасит V2.
                             if (libraryProvider.randomSongs.isNotEmpty)
@@ -794,7 +801,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                       player.togglePlayPause();
                                       return;
                                     }
-                                    // Обычная волна гасит сид (десктоп clearWaveSeed).
+                                    // Обычная волна гасит сид и активную карточку каталога.
+                                    try {
+                                      lctx
+                                          .read<KumaFlowBrainBridge>()
+                                          .clearActiveCatalogCard();
+                                    } catch (_) {}
                                     clearWaveSeed();
                                     saveWaveContext(
                                         displaySongs.map((s) => s.id).toList(),
@@ -816,6 +828,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                   void shuffleWave() {
                                     final songs = List<Song>.from(displaySongs)
                                       ..shuffle();
+                                    try {
+                                      lctx
+                                          .read<KumaFlowBrainBridge>()
+                                          .clearActiveCatalogCard();
+                                    } catch (_) {}
                                     clearWaveSeed();
                                     saveWaveContext(
                                         songs.map((s) => s.id).toList(),
@@ -843,7 +860,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       const SizedBox(height: 16),
                                       // Заголовок секции — только у V1 (у V2 как на ПК
                                       // его нет: приветствие отдельно, hero самодостаточен).
-                                      if (v1)
+                                      if (v1 &&
+                                          !PlayerUiSettingsService()
+                                              .getHomeMyWaveYandex())
                                         _SectionTitle(
                                           title: 'Моя волна',
                                           subtitle: 'Персональный микс',
@@ -857,7 +876,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                             onPressed: _refreshMyWave,
                                           ),
                                         ),
-                                      if (v2)
+                                      if (PlayerUiSettingsService()
+                                          .getHomeMyWaveYandex())
+                                        KumaYandexWaveHero(
+                                          songs: displaySongs,
+                                          isGenerating: _waveGenerating,
+                                          onPlay: playWave,
+                                          onShuffle: shuffleWave,
+                                          onCustomize: () =>
+                                              _showMyWaveCustomize(
+                                                  lctx, displaySongs),
+                                        )
+                                      else if (v2)
                                         Consumer<PlayerProvider>(
                                           builder: (pctx, player, __) {
                                             final cur = player.currentSong;
@@ -4450,6 +4480,7 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
     if (_applyAfterCurrent && playerRef.currentSong != null) {
       playerRef.stageWaveApply(() async {
         try {
+          await bridgeRef.clearActiveCatalogCard();
           await _persistSelection();
           await bridgeRef
               .pushSharedWaveSettings(shared)
@@ -4495,6 +4526,7 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
     try {
       // Даём спиннеру отрисоваться; тяжёлый скоринг — в следующем кадре.
       await Future.delayed(const Duration(milliseconds: 60));
+      await bridgeRef.clearActiveCatalogCard();
       await _persistSelection();
       // Пилюли — общие для всех устройств: пушим на мозг ПЕРЕД waveContinue
       // (раньше было unawaited параллельно — первая генерация уходила со

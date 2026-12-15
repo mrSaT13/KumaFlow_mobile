@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'brain_http_gate.dart';
 import 'brain_wave_lane.dart';
+import 'kumaflow_brain_catalog.dart';
 import 'kumaflow_brain_client.dart';
 import 'kumaflow_brain_mapper.dart';
 import 'kumaflow_brain_options.dart';
@@ -394,6 +395,67 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     settings.addListener(_onSettingsChanged);
     _onSettingsChanged();
     unawaited(_loadPendingEvents());
+    unawaited(_loadActiveCatalogCard());
+  }
+
+  // ---------- каталог готовых волн (0.5.2+) ----------
+  static const String _kActiveCatalogCardKey = 'brain_active_catalog_card_v1';
+  BrainCatalogCard? _activeCatalogCard;
+  BrainCatalogCard? get activeCatalogCard => _activeCatalogCard;
+
+  Future<BrainCatalog?> fetchCatalog() async {
+    final c = client;
+    if (c == null || isOfflineNow) return null;
+    try {
+      final res = await c
+          .getCatalog(settings.userId)
+          .timeout(const Duration(seconds: 10));
+      return BrainCatalog.fromJson(Map<String, dynamic>.from(res));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadActiveCatalogCard() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kActiveCatalogCardKey);
+      if (raw == null || raw.isEmpty) return;
+      final j = json.decode(raw);
+      if (j is Map) {
+        _activeCatalogCard =
+            BrainCatalogCard.fromJson(Map<String, dynamic>.from(j));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setActiveCatalogCard(BrainCatalogCard card) async {
+    _activeCatalogCard = card;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kActiveCatalogCardKey,
+        json.encode({
+          'id': card.id,
+          'title': card.title,
+          'subtitle': card.subtitle,
+          'icon': card.icon,
+          'palette': {'from': card.paletteFrom, 'to': card.paletteTo},
+          'ready': true,
+          'available': card.available,
+          'play': {'body': card.playBody},
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearActiveCatalogCard() async {
+    if (_activeCatalogCard == null) return;
+    _activeCatalogCard = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kActiveCatalogCardKey);
+    } catch (_) {}
   }
 
   @override
@@ -1448,12 +1510,28 @@ class KumaFlowBrainBridge extends ChangeNotifier {
     List<Map<String, dynamic>>? recentEvents,
     List<Map<String, dynamic>>? ratingsDelta,
     String? device,
+    String? cardId,
+    int? decade,
+    String? playlistName,
+    String? baseSeed,
+    String? rebuildReason,
+    String? changeReason,
   }) async {
     final c = client;
     // Офлайн: никакого ожидания 15–18с — сразу пусто, вызывающий идёт
     // в дешёвый локальный fallback (шаффл из скачанного).
     if (c == null || isOfflineNow) return const [];
     if (BrainHttpGate.instance.isBlocked) return const [];
+
+    // Активная карточка каталога («Волна 2010-е» и т.п.) переживает докрутки
+    // Auto-DJ: подставляем её epoch/card_id/playlist_name и пилюли.
+    final active = _activeCatalogCard;
+    final effSettings =
+        active != null ? active.settings : settingsMap;
+    final effCardId = cardId ?? active?.cardId;
+    final effDecade = decade ?? active?.decade;
+    final effPlaylist = playlistName ?? active?.playlistName;
+    final effBaseSeed = baseSeed ?? active?.baseSeed;
 
     List<KumaFlowBrainTrack> tracks = const [];
     Future<void> run() async {
@@ -1464,11 +1542,17 @@ class KumaFlowBrainBridge extends ChangeNotifier {
               queue: queue,
               currentTrackId: currentTrackId,
               count: count,
-              settings: settingsMap,
+              settings: effSettings,
               excludeIds: excludeIds,
               recentEvents: recentEvents ?? List.unmodifiable(_recentRing),
               ratingsDelta: ratingsDelta ?? List.unmodifiable(_ratingsDelta),
               device: device ?? ownDeviceId,
+              cardId: effCardId,
+              decade: effDecade,
+              playlistName: effPlaylist,
+              baseSeed: effBaseSeed,
+              rebuildReason: rebuildReason,
+              changeReason: changeReason,
             )
             // Сервер считает волну секундами (CLAP, скоринг, пул), на большой
             // библиотеке — десятки секунд. 15 с обрывали запрос раньше, чем

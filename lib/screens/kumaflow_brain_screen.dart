@@ -105,6 +105,8 @@ class _WaveCardState extends State<_WaveCard> {
           waveSettings[key] = value;
         }
       });
+      // Обычная волна — уже не карточка каталога.
+      await bridge.clearActiveCatalogCard();
       // Через бридж: там же офлайн-гейт, шлюз 429 и одна полоса волны.
       // bridge.waveContinue уже возвращает распарсенные треки.
       final tracks = await bridge.waveContinue(

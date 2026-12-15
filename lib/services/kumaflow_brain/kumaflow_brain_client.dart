@@ -369,6 +369,12 @@ class KumaFlowBrainClient {
     List<Map<String, dynamic>> recentEvents = const [],
     List<Map<String, dynamic>> ratingsDelta = const [],
     String? device,
+    String? cardId,
+    int? decade,
+    String? playlistName,
+    String? baseSeed,
+    String? rebuildReason,
+    String? changeReason,
   }) {
     return _post('/api/wave/continue', {
       'user_id': userId,
@@ -380,8 +386,21 @@ class KumaFlowBrainClient {
       'recent_events': recentEvents,
       'ratings_delta': ratingsDelta,
       if (device != null && device.isNotEmpty) 'device': device,
+      if (cardId != null && cardId.isNotEmpty) 'card_id': cardId,
+      if (decade != null) 'decade': decade,
+      if (playlistName != null && playlistName.isNotEmpty)
+        'playlist_name': playlistName,
+      if (baseSeed != null && baseSeed.isNotEmpty) 'base_seed': baseSeed,
+      if (rebuildReason != null && rebuildReason.isNotEmpty)
+        'rebuild_reason': rebuildReason,
+      if (changeReason != null && changeReason.isNotEmpty)
+        'change_reason': changeReason,
     });
   }
+
+  /// Каталог готовых волн KFB (сервер 0.5.2+): разделы и карточки-пресеты.
+  Future<Map<String, dynamic>> getCatalog(String userId) =>
+      _get('/api/wave/catalog', {'user_id': userId});
 
   /// Зеркало очереди на веб (in-memory, TTL 10 мин, читается через
   /// GET /api/wave/live?user_id=...). Fire-and-forget, best-effort.

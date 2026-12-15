@@ -52,6 +52,9 @@ class PlayerUiSettingsService {
   static const String _keyHomeMyWaveV2 = 'home_mywave_v2';
   // Счётчик «N треков» в hero Моей волны.
   static const String _keyHomeMyWaveShowCount = 'home_mywave_show_count';
+  // Новый вид «Моей волны»: большой blob-фон, AI-комментарий (с кешем)
+  // и свайп-карусель капсул каталога. Выключается в продвинутых настройках.
+  static const String _keyHomeMyWaveYandex = 'home_mywave_yandex_style';
 
   static final PlayerUiSettingsService _instance =
       PlayerUiSettingsService._internal();
@@ -120,6 +123,7 @@ class PlayerUiSettingsService {
   final ValueNotifier<bool> homeMyWaveAnimatedNotifier = ValueNotifier(true);
   final ValueNotifier<bool> homeMyWaveV2Notifier = ValueNotifier(false);
   final ValueNotifier<bool> homeMyWaveShowCountNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> homeMyWaveYandexNotifier = ValueNotifier(true);
 
   /// v1 | v2 | v3 — вид фона «Моей волны» (как Hero на ПК).
   /// V3 — WebGL-шейдер под музыку, как выбрано в настройках ПК-плеера.
@@ -212,6 +216,7 @@ class PlayerUiSettingsService {
     homeMyWaveAnimatedNotifier.value = getHomeMyWaveAnimated();
     homeMyWaveV2Notifier.value = getHomeMyWaveV2();
     homeMyWaveShowCountNotifier.value = getHomeMyWaveShowCount();
+    homeMyWaveYandexNotifier.value = getHomeMyWaveYandex();
     final variant = getHomeMyWaveVariant();
     homeMyWaveVariantNotifier.value =
         (variant == 'v1' || variant == 'v3') ? variant : 'v2';
@@ -618,6 +623,14 @@ class PlayerUiSettingsService {
 
   bool getHomeMyWaveShowCount() =>
       _prefs?.getBool(_keyHomeMyWaveShowCount) ?? true;
+  Future<void> setHomeMyWaveYandex(bool v) async {
+    await initialize();
+    await _prefs!.setBool(_keyHomeMyWaveYandex, v);
+    homeMyWaveYandexNotifier.value = v;
+  }
+
+  bool getHomeMyWaveYandex() =>
+      _prefs?.getBool(_keyHomeMyWaveYandex) ?? true;
   Future<void> setHomeMyWaveVariant(String v) async {
     final safe = (v == 'v1' || v == 'v3') ? v : 'v2';
     await initialize();
@@ -681,6 +694,7 @@ class PlayerUiSettingsService {
     homeMyWaveAnimatedNotifier.dispose();
     homeMyWaveV2Notifier.dispose();
     homeMyWaveShowCountNotifier.dispose();
+    homeMyWaveYandexNotifier.dispose();
     homeMyWaveVariantNotifier.dispose();
     waveFxVersionNotifier.dispose();
   }

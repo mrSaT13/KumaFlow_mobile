@@ -24,6 +24,7 @@ import '../services/playlist_orchestrator.dart';
 import '../services/wave_identity.dart';
 import '../widgets/favorite_playlists_section.dart';
 import '../widgets/collab_mix_section.dart';
+import '../widgets/kumaflow_brain_catalog.dart';
 import 'mix_detail_screen.dart';
 import 'ai_mix_screen.dart';
 
@@ -423,6 +424,7 @@ class _MixesScreenState extends State<MixesScreen> {
             },
             child: CustomScrollView(
               slivers: [
+                const SliverToBoxAdapter(child: KumaFlowBrainCatalogBlock()),
                 SliverToBoxAdapter(child: _buildSeedWaveSection(context, filteredSongs)),
                 const SliverToBoxAdapter(child: FavoritePlaylistsSection()),
                 const SliverToBoxAdapter(child: CollabMixSection()),

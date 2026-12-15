@@ -64,6 +64,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
   bool _homeShowMyWaveShuffle = true;
   bool _homeMyWaveAnimated = false;
   bool _homeMyWaveV2 = false;
+  bool _homeMyWaveYandex = true;
   bool _homeMyWaveShowCount = true;
   String _homeMyWaveVariant = 'v2';
 
@@ -121,6 +122,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       _homeShowMyWaveShuffle = _playerUiSettings.getHomeShowMyWaveShuffle();
       _homeMyWaveAnimated = _playerUiSettings.getHomeMyWaveAnimated();
       _homeMyWaveV2 = _playerUiSettings.getHomeMyWaveV2();
+      _homeMyWaveYandex = _playerUiSettings.getHomeMyWaveYandex();
       _homeMyWaveShowCount = _playerUiSettings.getHomeMyWaveShowCount();
       _homeMyWaveVariant = _playerUiSettings.getHomeMyWaveVariant();
       _themeMode = themeService.themeMode;
@@ -222,6 +224,16 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               onChanged: (v) async {
                 setState(() => _homeMyWaveAnimated = v);
                 await _playerUiSettings.setHomeMyWaveAnimated(v);
+              },
+            ),
+            _buildDivider(),
+            _buildHomeToggle(
+              label: 'Волна как в Яндекс Музыке',
+              subtitle: 'Большой blob-фон, AI-комментарий и свайп-карусель капсул',
+              value: _homeMyWaveYandex,
+              onChanged: (v) async {
+                setState(() => _homeMyWaveYandex = v);
+                await _playerUiSettings.setHomeMyWaveYandex(v);
               },
             ),
             _buildDivider(),
