@@ -30,6 +30,11 @@ Color _parseHsl(String raw, {required double fallbackHue}) {
 /// Auto-DJ), просим мозг, резолвим треки и играем. true — очередь запущена.
 Future<bool> launchBrainCatalogCard(
     BuildContext context, BrainCatalogCard card) async {
+  debugPrint(
+      '[Cards] tap "${card.title}" id=${card.id} ready=${card.ready} '
+      'cardId=${card.cardId} decade=${card.decade} '
+      'playlist=${card.playlistName} seed=${card.baseSeed} '
+      'settings=${card.settings}');
   if (!card.ready) return false;
   final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
   final subsonic = Provider.of<SubsonicService>(context, listen: false);
@@ -46,6 +51,7 @@ Future<bool> launchBrainCatalogCard(
       playlistName: card.playlistName,
       baseSeed: card.baseSeed,
     );
+    debugPrint('[Cards] waveContinue "${card.title}" -> ${tracks.length} tracks');
     if (tracks.isEmpty) {
       await bridge.clearActiveCatalogCard();
       if (context.mounted) {
@@ -56,6 +62,8 @@ Future<bool> launchBrainCatalogCard(
     }
     final resolved =
         await KumaFlowBrainWaveResolver(subsonic).resolve(tracks, maxTracks: 30);
+    debugPrint('[Cards] resolve "${card.title}" -> found=${resolved.found.length} '
+        'missing=${resolved.missing.length}');
     if (resolved.missing.isNotEmpty) {
       bridge.noteMissing(resolved.missing.map((t) =>
           (t.externalId != null && t.externalId!.isNotEmpty)
@@ -73,15 +81,21 @@ Future<bool> launchBrainCatalogCard(
     }
     await clearWaveSeed();
     await saveWaveContext(songs.map((s) => s.id).toList(), card.title, 'brain');
+    // Имя очереди с «Моя волна», чтобы hero и мини-плеер опознавали
+    // капсульную волну (кнопка паузы, индикатор волны).
+    final queueName = '${card.playlistName} · Моя волна';
     player.playSong(
       songs.first,
       playlist: songs,
       startIndex: 0,
-      playlistName: card.playlistName,
+      playlistName: queueName,
       isWave: true,
     );
+    debugPrint('[Cards] playing "${card.title}" queue="$queueName" n=${songs.length}');
     return true;
-  } catch (_) {
+  } catch (e, st) {
+    debugPrint('[Cards] launch "${card.title}" FAILED: $e');
+    debugPrint('$st');
     await bridge.clearActiveCatalogCard();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

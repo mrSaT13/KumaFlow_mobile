@@ -1562,10 +1562,14 @@ class KumaFlowBrainBridge extends ChangeNotifier {
         // Кольцо событий оставляем: оно нужно для session_drift всего запроса.
         if ((ratingsDelta ?? _ratingsDelta).isNotEmpty) _ratingsDelta.clear();
         tracks = KumaFlowBrainMapper.parseWaveTracks(res);
-      } on KumaFlowBrainSkipped catch (_) {
+        debugPrint('[Brain] waveContinue card=$effCardId ok '
+            'tracks=${tracks.length} keys=${res.keys.take(8).toList()}');
+      } on KumaFlowBrainSkipped catch (e) {
         // Шлюз закрылся между проверкой и запросом: тихий пропуск.
-      } catch (_) {
+        debugPrint('[Brain] waveContinue card=$effCardId skipped: $e');
+      } catch (e) {
         // тихий fallback на локальную логику
+        debugPrint('[Brain] waveContinue card=$effCardId ERROR: $e');
       } finally {
         BrainWaveLane.instance.exit();
       }
@@ -1573,7 +1577,10 @@ class KumaFlowBrainBridge extends ChangeNotifier {
 
     // Одна волна в полёте: кто не попал в полосу — сразу получает пусто,
     // а его замыкание заменяется последним и уходит следующим.
-    if (!BrainWaveLane.instance.enter(run)) return const [];
+    if (!BrainWaveLane.instance.enter(run)) {
+      debugPrint('[Brain] waveContinue card=$effCardId SKIPPED: lane busy');
+      return const [];
+    }
     await run();
     return tracks;
   }
