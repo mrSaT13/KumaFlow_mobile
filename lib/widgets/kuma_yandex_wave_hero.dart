@@ -144,6 +144,12 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     }
   }
 
+  void _retryCatalogNow() {
+    _catalogRetry?.cancel();
+    _catalogRetries = 0;
+    _loadCatalog();
+  }
+
   /// Каталог KumaFlow Brain мог не ответить на старте (сеть/VPN/мозг ещё
   /// поднимается) — пробуем ещё пару раз, чтобы капсулы появились.
   void _scheduleCatalogRetry() {
@@ -494,6 +500,53 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                     const SizedBox(height: 12),
                     if (!isDark) const SizedBox.shrink(),
                   ],
+                ),
+              ),
+              // Подпись источника: серверные капсулы (каталог KumaFlow Brain)
+              // или встроенный локальный набор. Локальный можно обновить тапом.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 246,
+                child: Center(
+                  child: GestureDetector(
+                    onTap: _cards.isEmpty ? _retryCatalogNow : null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.10)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _cards.isEmpty
+                                ? Icons.offline_bolt_rounded
+                                : Icons.auto_awesome_rounded,
+                            size: 11,
+                            color: _cards.isEmpty
+                                ? Colors.white54
+                                : const Color(0xFF8BE9FD),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _cards.isEmpty
+                                ? 'Локальный набор · обновить из KumaFlow Brain'
+                                : 'Капсулы из KumaFlow Brain',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
               // Круговой «полукруг» типов волны (как в Yandex Music): пузыри
