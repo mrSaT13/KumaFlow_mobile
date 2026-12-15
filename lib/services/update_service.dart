@@ -22,12 +22,17 @@ class ReleaseInfo {
   final String body;
   final List<ReleaseAsset> assets;
 
+  /// Первая картинка из описания релиза (`<img src>` или markdown).
+  /// В диалоге обновления показываем её как иконку, а тег из текста убираем.
+  final String? imageUrl;
+
   const ReleaseInfo({
     required this.version,
     required this.tagName,
     required this.htmlUrl,
     required this.body,
     required this.assets,
+    this.imageUrl,
   });
 
   factory ReleaseInfo.fromJson(Map<String, dynamic> json) {
@@ -37,16 +42,32 @@ class ReleaseInfo {
     final version = m != null
         ? '${m.group(1)}.${m.group(2)}.${m.group(3)}'
         : tag.replaceFirst(RegExp(r'^v'), '');
+    final body = json['body'] as String? ?? '';
     return ReleaseInfo(
       version: version,
       tagName: tag,
       htmlUrl: json['html_url'] as String? ?? '',
-      body: json['body'] as String? ?? '',
+      body: body,
+      imageUrl: _firstImageUrl(body),
       assets: (json['assets'] as List<dynamic>?)
               ?.map((a) => ReleaseAsset.fromJson(a as Map<String, dynamic>))
               .toList() ??
           [],
     );
+  }
+
+  static String? _firstImageUrl(String body) {
+    try {
+      final html = RegExp(r'''<img[^>]*src=["']([^"']+)["']''',
+              caseSensitive: false)
+          .firstMatch(body);
+      final u = html?.group(1)?.trim();
+      if (u != null && u.isNotEmpty) return u;
+      final md = RegExp(r'!\[[^\]]*\]\(([^)]+)\)').firstMatch(body);
+      final v = md?.group(1)?.trim();
+      if (v != null && v.isNotEmpty) return v;
+    } catch (_) {}
+    return null;
   }
 
   /// APK для телефона: универсальный app-release.apk в приоритете,
@@ -178,6 +199,8 @@ class UpdateService {
         // HTML из GitHub-release (например <img width=... src=...>) — в
         // диалоге обновления он показывался сырым текстом.
         .replaceAll(RegExp(r'<[^>]*>'), '')
+        // Markdown-картинки: показываем иконкой в шапке, из текста убираем.
+        .replaceAll(RegExp(r'!\[[^\]]*\]\([^)]+\)'), '')
         .replaceAll(RegExp(r'^#{1,6}\s+', multiLine: true), '')
         .replaceAllMapped(RegExp(r'\*\*(.*?)\*\*'), (m) => m.group(1) ?? '')
         .replaceAllMapped(RegExp(r'\*(.*?)\*'), (m) => m.group(1) ?? '')

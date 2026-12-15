@@ -641,7 +641,7 @@ class MusicService : MediaBrowserServiceCompat() {
         // листают root MediaBrowserService и ищут PLAYABLE-элемент. Раньше в
         // корне были только категории (все BROWSABLE) — отсюда «нет
         // поддерживаемых приложений».
-        if (songId != null && songId.isNotEmpty) {
+        if (songId != null && songId.isNotEmpty()) {
             try {
                 getSharedPreferences("kumaflow_widget", Context.MODE_PRIVATE)
                     .edit()

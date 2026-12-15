@@ -460,11 +460,30 @@ class _MainScreenState extends State<MainScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      CupertinoIcons.arrow_up_circle_fill,
-                      color: Colors.white,
-                      size: 40,
-                    ),
+                    if ((release.imageUrl ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            release.imageUrl!,
+                            width: 56,
+                            height: 56,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              CupertinoIcons.arrow_up_circle_fill,
+                              color: Colors.white,
+                              size: 40,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const Icon(
+                        CupertinoIcons.arrow_up_circle_fill,
+                        color: Colors.white,
+                        size: 40,
+                      ),
                     const SizedBox(height: 12),
                     Text(
                       l10n.updateAvailable,

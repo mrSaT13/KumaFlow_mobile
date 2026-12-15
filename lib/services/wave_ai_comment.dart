@@ -31,6 +31,48 @@ class WaveAiCommentService {
     return t;
   }
 
+  /// Генеративные шаблоны на случай, когда нет ни LLM мозга, ни локального AI.
+  /// Подставляем трек/исполнителя/жанр, выбираем вариант по хешу — подпись
+  /// не пустая и не одинаковая для всех треков.
+  String _templateComment({
+    required bool isRu,
+    required String title,
+    required String artist,
+    String? genre,
+    String? mood,
+  }) {
+    final g = (genre ?? '').trim();
+    final m = (mood ?? '').trim();
+    final a = artist.trim().isEmpty ? (isRu ? 'артист' : 'artist') : artist.trim();
+    final t = title.trim().isEmpty ? (isRu ? 'этот трек' : 'this track') : title.trim();
+    final seeds = <String>[
+      if (isRu) ...[
+        '«$t» хорошо заходит в эту волну',
+        '$a — ровно под настроение',
+        if (g.isNotEmpty) '$g для нужного момента',
+        if (m.isNotEmpty) 'Здесь $m звучит правильно',
+        'Поймали волну: $a — «$t»',
+        'Держим ритм вместе с $a',
+        'Трек для фона: «$t»',
+        'Волна собрала это специально для тебя',
+      ] else ...[
+        '"$t" fits this wave',
+        '$a — right for the mood',
+        if (g.isNotEmpty) '$g for the moment',
+        if (m.isNotEmpty) '$m sounds right here',
+        'Caught the wave: $a — "$t"',
+        'Keeping the rhythm with $a',
+        'Background pick: "$t"',
+        'This wave was made for you',
+      ],
+    ];
+    if (seeds.isEmpty) return isRu ? 'Подобрано под твой вкус' : 'Picked for you';
+    final i = (t + a + g + m).hashCode.abs() % seeds.length;
+    var out = seeds[i];
+    if (out.length > 90) out = '${out.substring(0, 87).trim()}…';
+    return out;
+  }
+
   Future<String> getComment({
     required String trackId,
     required String title,
@@ -113,17 +155,13 @@ class WaveAiCommentService {
     }
 
     if (text.isEmpty) {
-      final g = (genre ?? '').trim();
-      final m = (mood ?? '').trim();
-      if (g.isNotEmpty) {
-        text = isRu ? 'Настроение волны: $g' : 'Wave mood: $g';
-      } else if (m.isNotEmpty) {
-        text = isRu ? 'Подобрано под настроение: $m' : 'Picked for mood: $m';
-      } else {
-        text = isRu
-            ? 'Подобрано под твой вкус — просто нажми play'
-            : 'Picked for your taste — just press play';
-      }
+      text = _templateComment(
+        isRu: isRu,
+        title: title,
+        artist: artist,
+        genre: genre,
+        mood: mood,
+      );
     }
 
     _mem[key] = text;

@@ -759,6 +759,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                         .generateMixName(aiMix, hint: 'AI mix');
                                   } catch (_) {}
                                 }
+                                // 4) ни мозга, ни AI — генеративный шаблон,
+                                // чтобы подпись никогда не была пустой.
+                                if ((aiName ?? '').trim().isEmpty) {
+                                  aiName = _templateMixName(aiMix);
+                                }
                                 var name = (aiName ?? '')
                                     .trim()
                                     .replaceAll(RegExp(r'["«»\n]'), ' ');
@@ -2250,6 +2255,35 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ],
     );
+  }
+
+  /// Офлайн/без ИИ: название микса из времени суток и жанров.
+  /// Никогда не пусто и не одинаково для всех подборок.
+  String _templateMixName(List<Song> songs) {
+    final hour = DateTime.now().hour;
+    final daypart = hour < 6
+        ? 'Ночной'
+        : hour < 12
+            ? 'Утренний'
+            : hour < 18
+                ? 'Дневной'
+                : 'Вечерний';
+    final genres = <String>{};
+    for (final s in songs) {
+      final g = (s.genre ?? '').trim();
+      if (g.isNotEmpty) genres.add(g[0].toUpperCase() + g.substring(1));
+    }
+    final g = genres.isNotEmpty ? genres.first : '';
+    final variants = <String>[
+      if (g.isNotEmpty) '$g микс',
+      '$daypart микс',
+      g.isNotEmpty ? 'Волна: $g' : 'Волна дня',
+      'Персональный микс',
+      'Микс для настроения',
+      'Сборная волна',
+    ];
+    final key = songs.take(5).map((s) => s.id).join(',');
+    return variants[key.hashCode.abs() % variants.length];
   }
 
   void _openAlbum(BuildContext context, String albumId) {

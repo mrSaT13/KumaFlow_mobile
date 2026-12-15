@@ -64,7 +64,21 @@ class _SettingsMusicAuthTabState extends State<SettingsMusicAuthTab> {
           : null,
       children: [
         // Yandex Music Section
-        _buildSectionHeader('Яндекс Музыка'),
+        _buildSectionHeader('Яндекс Музыка (внешний сервис)'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            'Внешний музыкальный сервис: волна и плейлисты подтягиваются из '
+            'Яндекс Музыки по OAuth-токену. К основной библиотеке KumaFlow '
+            'отношения не имеет — включается только по желанию.',
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? Colors.white54
+                  : Colors.black54,
+            ),
+          ),
+        ),
         _buildProviderCard(
           name: 'Яндекс Музыка',
           icon: Icons.music_note,

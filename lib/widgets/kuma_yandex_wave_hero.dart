@@ -251,7 +251,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 160),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 190),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -380,7 +380,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  height: 190,
+                  height: 240,
                   child: _WaveArcCards(
                     cards: _cards,
                     busyId: _busyCard,
@@ -418,9 +418,9 @@ Color _hslColor(String raw, double fallbackHue) {
   return HSLColor.fromAHSL(1, fallbackHue, 0.55, 0.45).toColor();
 }
 
-/// Пузыри типов волны дугой у нижнего края hero.
-/// Центральный крупнее, крайние ниже и мягко уходят за границы экрана —
-/// визуально «полукруг», как в музыкальных приложениях.
+/// Пузыри типов волны дугой у нижнего края hero — ближе к референсу:
+/// крупные перекрывающиеся круглые блобы, центральные больше, крайние ниже
+/// и уходят за край экрана, сверху «вылезают» объёмные эмодзи-глифы.
 class _WaveArcCards extends StatelessWidget {
   final List<BrainCatalogCard> cards;
   final String? busyId;
@@ -431,103 +431,182 @@ class _WaveArcCards extends StatelessWidget {
     this.busyId,
   });
 
+  static const Map<String, IconData> _icons = {
+    'счаст': Icons.wb_sunny_rounded,
+    'радост': Icons.celebration_rounded,
+    'весн': Icons.local_florist_rounded,
+    'груст': Icons.umbrella_rounded,
+    'печал': Icons.water_drop_rounded,
+    'дожд': Icons.umbrella_rounded,
+    'спокой': Icons.nightlight_round,
+    'тих': Icons.spa_rounded,
+    'энерг': Icons.bolt_rounded,
+    'бодр': Icons.local_fire_department_rounded,
+    'танц': Icons.music_note_rounded,
+    'любов': Icons.favorite_rounded,
+    'дорог': Icons.directions_car_rounded,
+    'путь': Icons.route_rounded,
+    'русск': Icons.language_rounded,
+    'вечер': Icons.wb_twilight_rounded,
+    'ноч': Icons.dark_mode_rounded,
+    'утр': Icons.wb_sunny_rounded,
+    'зим': Icons.ac_unit_rounded,
+    'лет': Icons.waves_rounded,
+    'работ': Icons.center_focus_strong_rounded,
+    'фокус': Icons.headphones_rounded,
+    'волна': Icons.waves_rounded,
+  };
+
+  IconData _iconFor(String title) {
+    final t = title.toLowerCase();
+    for (final e in _icons.entries) {
+      if (t.contains(e.key)) return e.value;
+    }
+    return Icons.graphic_eq_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final w = constraints.maxWidth;
-        final list = cards.take(6).toList();
+        final list = cards.take(5).toList();
         final n = list.length;
         if (n == 0) return const SizedBox.shrink();
-        const base = 124.0;
-        const gap = 10.0;
+        // Крупные блобы: центральный ~45% ширины, крайние меньше.
+        final base = (w * 0.42).clamp(120.0, 190.0);
         final sizes = <double>[
           for (var i = 0; i < n; i++)
-            (base - (i - (n - 1) / 2).abs() * 13).clamp(76.0, base),
+            (base - (i - (n - 1) / 2).abs() * base * 0.16)
+                .clamp(base * 0.58, base),
         ];
-        var total = gap * (n - 1);
+        final overlap = base * 0.22;
+        var total = -overlap * (n - 1);
         for (final s in sizes) {
           total += s;
         }
         var x = (w - total) / 2;
-        final children = <Widget>[];
+        // Рисуем от краёв к центру, чтобы центральный блоб был сверху.
+        final order = List<int>.generate(n, (i) => i)
+          ..sort((a, b) => (b - (n - 1) / 2).abs().compareTo(
+              (a - (n - 1) / 2).abs()));
+        final positioned = <int, Widget>{};
+        final xs = <double>[];
         for (var i = 0; i < n; i++) {
+          xs.add(x);
+          x += sizes[i] - overlap;
+        }
+        for (final i in order) {
           final s = sizes[i];
           final rel = i - (n - 1) / 2;
-          // Парабола: центр выше, края ниже — читается как полукруг.
-          final dy = rel.abs() * rel.abs() * 5.5;
+          // Центр выше, края ниже — дуга; крайние мягко уходят за экран.
+          final dy = rel.abs() * rel.abs() * base * 0.10;
           final card = list[i];
           final busy = busyId == card.id;
           final c1 = _hslColor(card.paletteFrom, 220);
-          final c2 = _hslColor(card.paletteTo, 260);
-          children.add(Positioned(
-            left: x,
-            bottom: 6 - dy,
+          final c2 = _hslColor(card.paletteTo, 268);
+          positioned[i] = Positioned(
+            left: xs[i],
+            bottom: 2 - dy,
             width: s,
-            height: s * 1.14,
+            height: s,
             child: GestureDetector(
               onTap: () => onTap(card),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [c1, c2],
-                  ),
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(s * 0.36),
-                    topRight: Radius.circular(s * 0.24),
-                    bottomLeft: Radius.circular(s * 0.24),
-                    bottomRight: Radius.circular(s * 0.36),
-                  ),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.16),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: c1.withValues(alpha: 0.35),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  children: [
-                    Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Text(
-                        card.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          height: 1.12,
-                        ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Блоб: радиальный градиент + мягкое свечение.
+                  Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        center: const Alignment(-0.25, -0.45),
+                        radius: 1.05,
+                        colors: [
+                          c1,
+                          Color.lerp(c1, c2, 0.55)!,
+                          const Color(0xFF120018),
+                        ],
+                        stops: const [0.0, 0.55, 1.0],
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: c1.withValues(alpha: 0.42),
+                          blurRadius: 26,
+                          spreadRadius: 1,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
                     ),
-                    if (busy)
-                      const Align(
-                        alignment: Alignment.topRight,
-                        child: SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+                  ),
+                  // Объёмная иконка сверху, вылезает за пузырь (без эмодзи).
+                  Positioned(
+                    top: -s * 0.18,
+                    left: s * 0.22,
+                    right: s * 0.22,
+                    child: Transform.rotate(
+                      angle: (i - (n - 1) / 2) * 0.06,
+                      child: Icon(
+                        _iconFor(card.title),
+                        size: s * 0.34,
+                        color: Colors.white.withValues(alpha: 0.96),
+                        shadows: const [
+                          Shadow(
+                            color: Colors.black54,
+                            blurRadius: 14,
+                            offset: Offset(0, 6),
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Подпись внутри, у нижнего края блоба.
+                  Positioned(
+                    left: s * 0.12,
+                    right: s * 0.12,
+                    bottom: s * 0.13,
+                    child: Text(
+                      card.title,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: (s * 0.095).clamp(11.0, 14.0),
+                        fontWeight: FontWeight.w800,
+                        height: 1.12,
+                        shadows: const [
+                          Shadow(
+                            color: Colors.black87,
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (busy)
+                    const Positioned(
+                      top: 10,
+                      right: 10,
+                      child: SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
-          ));
-          x += s + gap;
+          );
         }
-        return Stack(clipBehavior: Clip.none, children: children);
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [for (final i in order) positioned[i]!],
+        );
       },
     );
   }

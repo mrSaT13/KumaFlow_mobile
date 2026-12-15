@@ -228,8 +228,9 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             ),
             _buildDivider(),
             _buildHomeToggle(
-              label: 'Волна как в Яндекс Музыке',
-              subtitle: 'Большой blob-фон, AI-комментарий и свайп-карусель капсул',
+              label: 'Полноэкранная волна',
+              subtitle:
+                  'Большой фон на весь экран, AI-комментарий и капсулы настроений',
               value: _homeMyWaveYandex,
               onChanged: (v) async {
                 setState(() => _homeMyWaveYandex = v);
@@ -292,8 +293,10 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             ),
             _buildDivider(),
             _buildHomeToggle(
-              label: 'Яндекс',
-              subtitle: 'Моя волна Яндекса и плейлисты',
+              label: 'Яндекс Музыка (внешний сервис)',
+              subtitle:
+                  'Моя волна и плейлисты из внешнего сервиса. Нужен OAuth-токен '
+                  '(Настройки → Музыка → Яндекс Музыка)',
               value: _homeShowYandex,
               onChanged: (v) async {
                 setState(() => _homeShowYandex = v);
@@ -392,8 +395,10 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             ),
             _buildDivider(),
             _buildHomeToggle(
-              label: 'Яндекс похожие артисты (ИИ)',
-              subtitle: 'Подменяет похожих на Yandex-версию для инъекций',
+              label: 'Похожие артисты (внешний сервис)',
+              subtitle:
+                  'Подтягивает похожих артистов из Яндекс Музыки (внешний '
+                  'источник, нужен OAuth-токен)',
               value: _homeShowYandexSimilar,
               onChanged: (v) async {
                 setState(() => _homeShowYandexSimilar = v);
