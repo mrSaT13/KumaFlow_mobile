@@ -123,7 +123,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     } catch (_) {
       return;
     }
-    if (!bridge.isActive || bridge.isOfflineNow) {
+    if (!bridge.isActive) {
       _scheduleCatalogRetry();
       return;
     }

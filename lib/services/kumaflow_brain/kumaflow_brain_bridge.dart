@@ -404,15 +404,34 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   BrainCatalogCard? get activeCatalogCard => _activeCatalogCard;
 
   Future<BrainCatalog?> fetchCatalog() async {
+    final cacheKey = 'brain_catalog_cache_v1_${settings.userId}';
+    Future<BrainCatalog?> fromCache() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(cacheKey);
+        if (raw == null || raw.isEmpty) return null;
+        final j = json.decode(raw);
+        if (j is Map) {
+          return BrainCatalog.fromJson(Map<String, dynamic>.from(j));
+        }
+      } catch (_) {}
+      return null;
+    }
+
     final c = client;
-    if (c == null || isOfflineNow) return null;
+    if (c == null) return null;
+    if (isOfflineNow) return fromCache();
     try {
       final res = await c
           .getCatalog(settings.userId)
           .timeout(const Duration(seconds: 10));
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(cacheKey, json.encode(res));
+      } catch (_) {}
       return BrainCatalog.fromJson(Map<String, dynamic>.from(res));
     } catch (_) {
-      return null;
+      return fromCache();
     }
   }
 
