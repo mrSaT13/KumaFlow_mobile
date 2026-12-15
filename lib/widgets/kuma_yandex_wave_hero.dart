@@ -6,8 +6,12 @@ import '../models/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
+import '../services/kumaflow_brain/kumaflow_brain_card_cache.dart';
 import '../services/kumaflow_brain/kumaflow_brain_client.dart';
 import '../services/kumaflow_brain/kumaflow_brain_catalog.dart';
+import '../services/kumaflow_brain/kumaflow_brain_mapper.dart';
+import '../services/kumaflow_brain/kumaflow_brain_wave_resolver.dart';
+import '../services/subsonic_service.dart';
 import '../services/ml/audio_features_cache.dart';
 import '../services/player_ui_settings_service.dart';
 import '../services/wave_ai_comment.dart';
@@ -60,6 +64,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   WaveSeed? _seed;
   Timer? _catalogRetry;
   int _catalogRetries = 0;
+  bool _prefetching = false;
 
   @override
   void initState() {
@@ -137,11 +142,73 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
       }
       if (cards.isNotEmpty) {
         setState(() => _cards = cards);
+        unawaited(_prefetchCardsGradually());
       } else {
         _scheduleCatalogRetry();
       }
     } catch (_) {
       _scheduleCatalogRetry();
+    }
+  }
+
+  /// Постепенная фоновая загрузка очередей капсул в кеш: по одной, с паузой,
+  /// мимо общей полосы волны (не блокирует тап пользователя). Уже свежие
+  /// (или закешированные на 24ч) пропускаем.
+  Future<void> _prefetchCardsGradually() async {
+    if (_prefetching || _cards.isEmpty) return;
+    _prefetching = true;
+    try {
+      final cards = List<BrainCatalogCard>.from(_cards);
+      for (final card in cards) {
+        if (!mounted) return;
+        if (await BrainCardCache.instance.isFresh(card.id)) continue;
+        await Future.delayed(const Duration(seconds: 6));
+        if (!mounted) return;
+        KumaFlowBrainBridge? bridge;
+        SubsonicService? subsonic;
+        try {
+          bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+          subsonic = Provider.of<SubsonicService>(context, listen: false);
+        } catch (_) {
+          return;
+        }
+        final client = bridge.client;
+        if (!bridge.isActive || bridge.isOfflineNow || client == null) {
+          await Future.delayed(const Duration(seconds: 20));
+          continue;
+        }
+        try {
+          final res = await client.waveContinue(
+            userId: bridge.settings.userId,
+            queue: const [],
+            count: 20,
+            settings: card.settings,
+            cardId: card.cardId,
+            decade: card.decade,
+            playlistName: card.playlistName,
+            baseSeed: card.baseSeed,
+            rebuildReason: 'settings_change',
+            changeReason: 'catalog_prefetch',
+            device: bridge.ownDeviceId,
+          ).timeout(const Duration(seconds: 60));
+          final tracks = KumaFlowBrainMapper.parseWaveTracks(res);
+          if (tracks.isNotEmpty) {
+            final resolved = await KumaFlowBrainWaveResolver(subsonic)
+                .resolve(tracks, maxTracks: 30);
+            final songs = resolved.found.map((r) => r.song).toList();
+            if (songs.isNotEmpty) {
+              await BrainCardCache.instance.write(card.id, songs);
+              debugPrint(
+                  '[Cards] prefetched "${card.title}" -> ${songs.length}');
+            }
+          }
+        } catch (e) {
+          debugPrint('[Cards] prefetch "${card.title}" failed: $e');
+        }
+        await Future.delayed(const Duration(seconds: 8));
+      }
+    } finally {
+      _prefetching = false;
     }
   }
 

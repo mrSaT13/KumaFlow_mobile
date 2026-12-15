@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/player_provider.dart';
 import '../services/kumaflow_brain/kumaflow_brain_bridge.dart';
+import '../services/kumaflow_brain/kumaflow_brain_card_cache.dart';
 import '../services/kumaflow_brain/kumaflow_brain_catalog.dart';
 import '../services/kumaflow_brain/kumaflow_brain_wave_resolver.dart';
 import '../services/subsonic_service.dart';
@@ -39,6 +40,28 @@ Future<bool> launchBrainCatalogCard(
   final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
   final subsonic = Provider.of<SubsonicService>(context, listen: false);
   final player = Provider.of<PlayerProvider>(context, listen: false);
+  final queueName = '${card.playlistName} · Моя волна';
+  // Кеш: повторный тап играет мгновенно (и офлайн), без запроса к мозгу.
+  if (card.id.isNotEmpty) {
+    final cached = await BrainCardCache.instance.read(card.id);
+    if (cached != null && cached.songs.isNotEmpty) {
+      final ageMin =
+          (DateTime.now().millisecondsSinceEpoch - cached.atMs) ~/ 60000;
+      debugPrint('[Cards] cache hit "${card.title}" '
+          'age=${ageMin}min n=${cached.songs.length}');
+      await clearWaveSeed();
+      await saveWaveContext(
+          cached.songs.map((s) => s.id).toList(), card.title, 'brain');
+      player.playSong(
+        cached.songs.first,
+        playlist: cached.songs,
+        startIndex: 0,
+        playlistName: queueName,
+        isWave: true,
+      );
+      return true;
+    }
+  }
   try {
     await bridge.setActiveCatalogCard(card);
     final tracks = await bridge.waveContinue(
@@ -81,9 +104,11 @@ Future<bool> launchBrainCatalogCard(
     }
     await clearWaveSeed();
     await saveWaveContext(songs.map((s) => s.id).toList(), card.title, 'brain');
+    if (card.id.isNotEmpty) {
+      await BrainCardCache.instance.write(card.id, songs);
+    }
     // Имя очереди с «Моя волна», чтобы hero и мини-плеер опознавали
     // капсульную волну (кнопка паузы, индикатор волны).
-    final queueName = '${card.playlistName} · Моя волна';
     player.playSong(
       songs.first,
       playlist: songs,
