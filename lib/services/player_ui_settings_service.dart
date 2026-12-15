@@ -48,6 +48,7 @@ class PlayerUiSettingsService {
   // Вид волны: v1 — статичный градиент (для слабых), v2 — танцующие блобы,
   // v3 — WebGL-шейдер с десктопа (для мощных). Порт vibe-worker.js.
   static const String _keyHomeMyWaveVariant = 'home_mywave_variant';
+  static const String _keyHomeWaveCapsuleStyle = 'home_wave_capsule_style';
   // KumaHeroV2: карточка как на ПК (светлая/тёмная + динамика), включается тумблером.
   static const String _keyHomeMyWaveV2 = 'home_mywave_v2';
   // Счётчик «N треков» в hero Моей волны.
@@ -128,6 +129,9 @@ class PlayerUiSettingsService {
   /// v1 | v2 | v3 — вид фона «Моей волны» (как Hero на ПК).
   /// V3 — WebGL-шейдер под музыку, как выбрано в настройках ПК-плеера.
   final ValueNotifier<String> homeMyWaveVariantNotifier = ValueNotifier('v3');
+  /// arc | scroll — как показаны капсулы волны: дуга или прямой скролл.
+  final ValueNotifier<String> homeWaveCapsuleStyleNotifier =
+      ValueNotifier('arc');
   // Жанровые эффекты волны (как гейты effects на ПК): поштучные тумблеры.
   // Изменение любого — инкремент версии, hero перечитывает сет.
   final ValueNotifier<int> waveFxVersionNotifier = ValueNotifier(0);
@@ -220,6 +224,7 @@ class PlayerUiSettingsService {
     final variant = getHomeMyWaveVariant();
     homeMyWaveVariantNotifier.value =
         (variant == 'v1' || variant == 'v3') ? variant : 'v2';
+    homeWaveCapsuleStyleNotifier.value = getHomeWaveCapsuleStyle();
   }
 
   static const List<String> _kHomeAllKeys = [
@@ -641,6 +646,18 @@ class PlayerUiSettingsService {
   String getHomeMyWaveVariant() =>
       _prefs?.getString(_keyHomeMyWaveVariant) ?? 'v3';
 
+  Future<void> setHomeWaveCapsuleStyle(String v) async {
+    final safe = v == 'scroll' ? 'scroll' : 'arc';
+    await initialize();
+    await _prefs!.setString(_keyHomeWaveCapsuleStyle, safe);
+    homeWaveCapsuleStyleNotifier.value = safe;
+  }
+
+  String getHomeWaveCapsuleStyle() {
+    final s = _prefs?.getString(_keyHomeWaveCapsuleStyle) ?? 'arc';
+    return s == 'scroll' ? 'scroll' : 'arc';
+  }
+
   static const String _keyWaveFxPrefix = 'wave_fx_';
   bool getWaveFx(WaveMood m) =>
       _prefs?.getBool('$_keyWaveFxPrefix${m.name}') ?? true;
@@ -657,6 +674,7 @@ class PlayerUiSettingsService {
 
   void dispose() {
     showStarRatingsNotifier.dispose();
+    homeWaveCapsuleStyleNotifier.dispose();
     showMiniPlayerHeartNotifier.dispose();
     showMiniPlayerRepeatNotifier.dispose();
     showMiniPlayerShuffleNotifier.dispose();

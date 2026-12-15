@@ -318,14 +318,13 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
         : (widget.viewportHeight != null && widget.viewportHeight! > 240
             ? widget.viewportHeight!
             : (size.height * 0.64).clamp(430.0, 680.0));
-    // Размер центрального шара дуги и высота её полосы. Считаем заранее,
-    // чтобы подпись источника и нижний отступ контента не наезжали на дугу.
-    final arcByW = size.width * 0.42;
-    final arcByH = cardHeight * 0.30;
+    // Компактные капсулы волны: меньше и аккуратнее прежних крупных шаров.
+    final arcByW = size.width * 0.31;
+    final arcByH = cardHeight * 0.24;
     final arcMaxD =
-        (arcByW < arcByH ? arcByW : arcByH).clamp(110.0, 184.0);
-    final arcH = arcMaxD + 56;
-    final bottomPad = arcMaxD + 42;
+        (arcByW < arcByH ? arcByW : arcByH).clamp(92.0, 132.0);
+    final arcH = arcMaxD + 48;
+    final bottomPad = arcMaxD + 40;
 
     return Consumer<PlayerProvider>(
       builder: (context, player, _) {
@@ -647,10 +646,22 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   right: 0,
                   bottom: 0,
                   height: arcH,
-                  child: _WaveArcCards(
-                    items: arcBubbles,
-                    maxDiameter: arcMaxD,
-                    height: arcH,
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: PlayerUiSettingsService()
+                        .homeWaveCapsuleStyleNotifier,
+                    builder: (_, style, __) {
+                      if (style == 'scroll') {
+                        return _WaveLinearCards(
+                          items: arcBubbles,
+                          height: arcH,
+                        );
+                      }
+                      return _WaveArcCards(
+                        items: arcBubbles,
+                        maxDiameter: arcMaxD,
+                        height: arcH,
+                      );
+                    },
                   ),
                 ),
             ],
@@ -684,9 +695,43 @@ Color _hslColor(String raw, double fallbackHue) {
   return HSLColor.fromAHSL(1, fallbackHue, 0.55, 0.45).toColor();
 }
 
+const Map<String, IconData> _capsuleIcons = {
+  'счаст': Icons.wb_sunny_rounded,
+  'радост': Icons.celebration_rounded,
+  'весн': Icons.local_florist_rounded,
+  'груст': Icons.umbrella_rounded,
+  'печал': Icons.water_drop_rounded,
+  'дожд': Icons.umbrella_rounded,
+  'спокой': Icons.nightlight_round,
+  'тих': Icons.spa_rounded,
+  'энерг': Icons.bolt_rounded,
+  'бодр': Icons.local_fire_department_rounded,
+  'танц': Icons.music_note_rounded,
+  'любов': Icons.favorite_rounded,
+  'дорог': Icons.directions_car_rounded,
+  'путь': Icons.route_rounded,
+  'русск': Icons.language_rounded,
+  'вечер': Icons.wb_twilight_rounded,
+  'ноч': Icons.dark_mode_rounded,
+  'утр': Icons.wb_sunny_rounded,
+  'зим': Icons.ac_unit_rounded,
+  'лет': Icons.waves_rounded,
+  'работ': Icons.center_focus_strong_rounded,
+  'фокус': Icons.headphones_rounded,
+  'волна': Icons.waves_rounded,
+};
+
+IconData _capsuleIconFor(String title) {
+  final t = title.toLowerCase();
+  for (final e in _capsuleIcons.entries) {
+    if (t.contains(e.key)) return e.value;
+  }
+  return Icons.graphic_eq_rounded;
+}
+
 /// Пузыри типов волны дугой у нижнего края hero — ближе к референсу:
-/// крупные перекрывающиеся круглые блобы, центральные больше, крайние ниже
-/// и уходят за край экрана, сверху «вылезают» объёмные эмодзи-глифы.
+/// компактные перекрывающиеся стеклянные капсулы, центральные больше,
+/// крайние ниже и мягко уходят за край экрана.
 class _ArcBubble {
   final String title;
   final Color c1;
@@ -729,39 +774,7 @@ class _WaveArcCardsState extends State<_WaveArcCards>
   double _slot = 0;
   int _lastCount = 0;
 
-  static const Map<String, IconData> _icons = {
-    'счаст': Icons.wb_sunny_rounded,
-    'радост': Icons.celebration_rounded,
-    'весн': Icons.local_florist_rounded,
-    'груст': Icons.umbrella_rounded,
-    'печал': Icons.water_drop_rounded,
-    'дожд': Icons.umbrella_rounded,
-    'спокой': Icons.nightlight_round,
-    'тих': Icons.spa_rounded,
-    'энерг': Icons.bolt_rounded,
-    'бодр': Icons.local_fire_department_rounded,
-    'танц': Icons.music_note_rounded,
-    'любов': Icons.favorite_rounded,
-    'дорог': Icons.directions_car_rounded,
-    'путь': Icons.route_rounded,
-    'русск': Icons.language_rounded,
-    'вечер': Icons.wb_twilight_rounded,
-    'ноч': Icons.dark_mode_rounded,
-    'утр': Icons.wb_sunny_rounded,
-    'зим': Icons.ac_unit_rounded,
-    'лет': Icons.waves_rounded,
-    'работ': Icons.center_focus_strong_rounded,
-    'фокус': Icons.headphones_rounded,
-    'волна': Icons.waves_rounded,
-  };
-
-  IconData _iconFor(String title) {
-    final t = title.toLowerCase();
-    for (final e in _icons.entries) {
-      if (t.contains(e.key)) return e.value;
-    }
-    return Icons.graphic_eq_rounded;
-  }
+  IconData _iconFor(String title) => _capsuleIconFor(title);
 
   @override
   void initState() {
@@ -835,9 +848,9 @@ class _WaveArcCardsState extends State<_WaveArcCards>
         final w = constraints.maxWidth;
         final n = widget.items.length;
         if (n == 0) return const SizedBox.shrink();
-        // Ширина слота: примерно треть экрана — в кадре видны центральный
-        // шар и соседи, а лента из n слотов всегда шире экрана и скроллится.
-        _slot = (w * 0.30).clamp(92.0, 132.0);
+        // Компактные капсулы с мягким перекрытием: в кадре центральная и
+        // соседние, лента из n слотов всегда шире экрана и скроллится.
+        _slot = (widget.maxDiameter * 0.80).clamp(70.0, 108.0);
         if (!_initialized || _lastCount != n) {
           _initialized = true;
           _lastCount = n;
@@ -854,10 +867,10 @@ class _WaveArcCardsState extends State<_WaveArcCards>
         for (final i in order) {
           final d = (i - centerIdx).abs();
           final t = (d / 2.0).clamp(0.0, 1.0);
-          final diam = widget.maxDiameter * (1.0 - 0.16 * t);
+          final diam = widget.maxDiameter * (1.0 - 0.14 * t);
           final item = widget.items[i];
           final left = w / 2 + (i * _slot - _offset) - diam / 2;
-          final top = widget.height + 6 + 10 * t - diam;
+          final top = widget.height + 6 + 8 * t - diam;
           children.add(Positioned(
             left: left,
             top: top,
@@ -869,68 +882,92 @@ class _WaveArcCardsState extends State<_WaveArcCards>
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
+                  // Стеклянная капсула: мягкий градиент, блик и тонкая грань.
                   Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.3, -0.5),
-                        radius: 1.15,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                         colors: [
-                          Color.lerp(item.c1, Colors.white, 0.22)!,
+                          Color.lerp(item.c1, Colors.white, 0.28)!,
                           item.c1,
-                          Color.lerp(item.c1, item.c2, 0.65)!,
-                          Color.lerp(item.c2, Colors.black, 0.55)!,
+                          Color.lerp(item.c1, item.c2, 0.70)!,
+                          Color.lerp(item.c2, Colors.black, 0.30)!,
                         ],
-                        stops: const [0.0, 0.35, 0.72, 1.0],
+                        stops: const [0.0, 0.38, 0.76, 1.0],
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        width: 1,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: item.c1.withValues(alpha: 0.24),
+                          color: Colors.black.withValues(alpha: 0.32),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                        BoxShadow(
+                          color: item.c1.withValues(alpha: 0.18),
                           blurRadius: 18,
-                          offset: const Offset(0, 8),
+                          offset: const Offset(0, 4),
                         ),
                       ],
                     ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          center: const Alignment(-0.45, -0.55),
+                          radius: 0.85,
+                          colors: [
+                            Colors.white.withValues(alpha: 0.28),
+                            Colors.white.withValues(alpha: 0.0),
+                          ],
+                          stops: const [0.0, 1.0],
+                        ),
+                      ),
+                    ),
                   ),
-                  // Иконка внутри шара, у верхней кромки.
+                  // Аккуратная иконка внутри, у верхней кромки.
                   Positioned(
-                    top: diam * 0.10,
+                    top: diam * 0.13,
                     left: 0,
                     right: 0,
                     child: Center(
                       child: Icon(
                         _iconFor(item.title),
-                        size: diam * 0.22,
-                        color: Colors.white.withValues(alpha: 0.96),
+                        size: diam * 0.24,
+                        color: Colors.white.withValues(alpha: 0.95),
                         shadows: const [
                           Shadow(
-                            color: Colors.black45,
-                            blurRadius: 10,
-                            offset: Offset(0, 4),
+                            color: Colors.black38,
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  // Подпись внутри, у нижней кромки шара.
+                  // Подпись внутри, у нижней кромки капсулы.
                   Positioned(
-                    left: diam * 0.10,
-                    right: diam * 0.10,
-                    bottom: diam * 0.11,
+                    left: diam * 0.12,
+                    right: diam * 0.12,
+                    bottom: diam * 0.13,
                     child: Text(
                       item.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.white,
-                        fontSize: (diam * 0.10).clamp(11.0, 14.0),
-                        fontWeight: FontWeight.w800,
-                        height: 1.12,
+                        color: Colors.white.withValues(alpha: 0.97),
+                        fontSize: (diam * 0.105).clamp(10.0, 13.0),
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
                         shadows: const [
                           Shadow(
-                            color: Colors.black87,
-                            blurRadius: 8,
+                            color: Colors.black54,
+                            blurRadius: 6,
                             offset: Offset(0, 2),
                           ),
                         ],
@@ -964,6 +1001,143 @@ class _WaveArcCardsState extends State<_WaveArcCards>
             child: Stack(
               clipBehavior: Clip.none,
               children: children,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Прямой горизонтальный скролл капсул: ряд компактных градиентных карточек
+/// со скруглением, стеклянной гранью, аккуратной иконкой и подписью снизу.
+class _WaveLinearCards extends StatelessWidget {
+  final List<_ArcBubble> items;
+  final double height;
+  const _WaveLinearCards({required this.items, required this.height});
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final cardH = (height - 26).clamp(78.0, 108.0);
+    final topPad = ((height - cardH) / 2).clamp(4.0, 20.0);
+    return ListView.separated(
+      scrollDirection: Axis.horizontal,
+      physics: const ClampingScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(20, topPad, 20, 8),
+      itemCount: items.length,
+      separatorBuilder: (_, __) => const SizedBox(width: 10),
+      itemBuilder: (_, i) {
+        final item = items[i];
+        final c1 = item.c1;
+        final c2 = item.c2;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: item.onTap,
+          child: Container(
+            width: 118,
+            height: cardH,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(c1, Colors.white, 0.18)!,
+                  c1,
+                  Color.lerp(c1, c2, 0.80)!,
+                ],
+                stops: const [0.0, 0.42, 1.0],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.14),
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+                BoxShadow(
+                  color: c1.withValues(alpha: 0.16),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Stack(
+              children: [
+                // Мягкий блик сверху слева.
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.center,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.16),
+                          Colors.white.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (item.busy)
+                  const Positioned(
+                    top: 10,
+                    right: 10,
+                    child: SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                else
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Icon(
+                      _capsuleIconFor(item.title),
+                      size: 18,
+                      color: Colors.white.withValues(alpha: 0.88),
+                      shadows: const [
+                        Shadow(
+                          color: Colors.black38,
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                Positioned(
+                  left: 12,
+                  right: 10,
+                  bottom: 10,
+                  child: Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.12,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black45,
+                          blurRadius: 5,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );

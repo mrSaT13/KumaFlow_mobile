@@ -67,6 +67,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
   bool _homeMyWaveYandex = true;
   bool _homeMyWaveShowCount = true;
   String _homeMyWaveVariant = 'v2';
+  String _homeWaveCapsuleStyle = 'arc';
 
   ThemeMode _themeMode = ThemeMode.system;
   AccentColor _accentColor = AccentColor.polar;
@@ -125,6 +126,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       _homeMyWaveYandex = _playerUiSettings.getHomeMyWaveYandex();
       _homeMyWaveShowCount = _playerUiSettings.getHomeMyWaveShowCount();
       _homeMyWaveVariant = _playerUiSettings.getHomeMyWaveVariant();
+      _homeWaveCapsuleStyle = _playerUiSettings.getHomeWaveCapsuleStyle();
       _themeMode = themeService.themeMode;
       _accentColor = themeService.accentColor;
       _liquidGlass = themeService.liquidGlass;
@@ -249,6 +251,8 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             ),
             _buildDivider(),
             _buildWaveVariantSelector(),
+            _buildDivider(),
+            _buildCapsuleStyleSelector(),
             _buildDivider(),
             _buildHomeToggle(
               label: 'Счётчик треков в Моей волне',
@@ -1056,6 +1060,57 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
           ),
           const SizedBox(height: 4),
           Text(hints[_homeMyWaveVariant] ?? '',
+              style: TextStyle(
+                  fontSize: 12,
+                  color: _isDark
+                      ? AppTheme.darkSecondaryText
+                      : AppTheme.lightSecondaryText)),
+        ],
+      ),
+    );
+  }
+
+  /// Вид капсул волны: дуга или прямой горизонтальный скролл.
+  Widget _buildCapsuleStyleSelector() {
+    const labels = {
+      'arc': 'Дуга',
+      'scroll': 'Прямой скролл',
+    };
+    const hints = {
+      'arc': 'Компактные стеклянные капсулы дугой у нижнего края',
+      'scroll': 'Ряд градиентных карточек с горизонтальным скроллом',
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Капсулы волны', style: TextStyle(fontSize: 16)),
+          const SizedBox(height: 2),
+          Text('Как показаны настроения и подборки на главной',
+              style: TextStyle(
+                  fontSize: 13,
+                  color: _isDark
+                      ? AppTheme.darkSecondaryText
+                      : AppTheme.lightSecondaryText)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final s in const ['arc', 'scroll'])
+                ChoiceChip(
+                  label: Text(labels[s]!),
+                  selected: _homeWaveCapsuleStyle == s,
+                  onSelected: (_) async {
+                    setState(() => _homeWaveCapsuleStyle = s);
+                    await _playerUiSettings.setHomeWaveCapsuleStyle(s);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(hints[_homeWaveCapsuleStyle] ?? '',
               style: TextStyle(
                   fontSize: 12,
                   color: _isDark

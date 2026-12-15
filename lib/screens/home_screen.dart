@@ -962,7 +962,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const SizedBox(height: 16),
+                                      // Полноэкранный hero Яндекс-стиля стартует
+                                      // вплотную под шапкой — без пустого скролла.
+                                      if (!PlayerUiSettingsService()
+                                          .getHomeMyWaveYandex())
+                                        const SizedBox(height: 16),
                                       // Заголовок секции — только у V1 (у V2 как на ПК
                                       // его нет: приветствие отдельно, hero самодостаточен).
                                       if (v1 &&
@@ -2081,7 +2085,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ],
 
-                            const SizedBox(height: 24),
                           ],
                         ),
                       );
