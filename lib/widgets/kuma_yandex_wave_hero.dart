@@ -247,6 +247,14 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
         : (widget.viewportHeight != null && widget.viewportHeight! > 240
             ? widget.viewportHeight!
             : (size.height * 0.64).clamp(430.0, 680.0));
+    // Размер центрального шара дуги и высота её полосы. Считаем заранее,
+    // чтобы подпись источника и нижний отступ контента не наезжали на дугу.
+    final arcByW = size.width * 0.42;
+    final arcByH = cardHeight * 0.30;
+    final arcMaxD =
+        (arcByW < arcByH ? arcByW : arcByH).clamp(110.0, 184.0);
+    final arcH = arcMaxD + 56;
+    final bottomPad = arcMaxD + 42;
 
     return Consumer<PlayerProvider>(
       builder: (context, player, _) {
@@ -267,7 +275,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
         // Капсулы настроений: из каталога KumaFlow Brain, а если он
         // недоступен/пуст — встроенный набор, чтобы дуга была всегда.
         final arcBubbles = <_ArcBubble>[
-          for (final c in _cards.take(5))
+          for (final c in _cards.take(16))
             _ArcBubble(
               title: c.title,
               c1: _hslColor(c.paletteFrom, 220),
@@ -371,7 +379,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 190),
+                padding: EdgeInsets.fromLTRB(20, 18, 20, bottomPad),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -507,7 +515,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
               Positioned(
                 left: 0,
                 right: 0,
-                bottom: 246,
+                bottom: arcMaxD + 4,
                 child: Center(
                   child: GestureDetector(
                     onTap: _cards.isEmpty ? _retryCatalogNow : null,
@@ -556,8 +564,12 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  height: 240,
-                  child: _WaveArcCards(items: arcBubbles),
+                  height: arcH,
+                  child: _WaveArcCards(
+                    items: arcBubbles,
+                    maxDiameter: arcMaxD,
+                    height: arcH,
+                  ),
                 ),
             ],
           ),
@@ -608,9 +620,27 @@ class _ArcBubble {
   });
 }
 
-class _WaveArcCards extends StatelessWidget {
+/// Горизонтальная лента-дуга: шары едут по дуге, в центре — крупный и
+/// приподнятый, к краям уменьшаются, крайние мягко перекрываются. Лента
+/// реально скроллится свайпом и доводится (snap) до ближайшего шара.
+class _WaveArcCards extends StatefulWidget {
   final List<_ArcBubble> items;
-  const _WaveArcCards({required this.items});
+  final double maxDiameter;
+  final double height;
+  const _WaveArcCards({
+    required this.items,
+    required this.maxDiameter,
+    required this.height,
+  });
+
+  @override
+  State<_WaveArcCards> createState() => _WaveArcCardsState();
+}
+
+class _WaveArcCardsState extends State<_WaveArcCards> {
+  final ScrollController _scroll = ScrollController();
+  bool _initialized = false;
+  double _slot = 0;
 
   static const Map<String, IconData> _icons = {
     'счаст': Icons.wb_sunny_rounded,
@@ -647,146 +677,206 @@ class _WaveArcCards extends StatelessWidget {
   }
 
   @override
+  void didUpdateWidget(_WaveArcCards oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed = oldWidget.items.length != widget.items.length ||
+        (oldWidget.items.isNotEmpty &&
+            widget.items.isNotEmpty &&
+            oldWidget.items.first.title != widget.items.first.title);
+    if (changed) {
+      _initialized = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _centerOnMiddleIfNeeded(int n) {
+    if (_initialized || n == 0) return;
+    _initialized = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final max = _scroll.position.maxScrollExtent;
+      final target = ((n - 1) ~/ 2) * _slot;
+      _scroll.jumpTo(target.clamp(0.0, max).toDouble());
+    });
+  }
+
+  void _snapToNearest() {
+    if (!_scroll.hasClients || _slot <= 0) return;
+    final pos = _scroll.position;
+    final target = ((pos.pixels / _slot).round() * _slot)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((target - pos.pixels).abs() > 0.5) {
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final w = constraints.maxWidth;
-        final list = items.take(5).toList();
-        final n = list.length;
+        final n = widget.items.length;
         if (n == 0) return const SizedBox.shrink();
-        // Крупные блобы: центральный ~45% ширины, крайние меньше.
-        final base = (w * 0.42).clamp(120.0, 190.0);
-        final sizes = <double>[
-          for (var i = 0; i < n; i++)
-            (base - (i - (n - 1) / 2).abs() * base * 0.16)
-                .clamp(base * 0.58, base),
-        ];
-        final overlap = base * 0.22;
-        var total = -overlap * (n - 1);
-        for (final s in sizes) {
-          total += s;
-        }
-        var x = (w - total) / 2;
-        // Рисуем от краёв к центру, чтобы центральный блоб был сверху.
-        final order = List<int>.generate(n, (i) => i)
-          ..sort((a, b) => (b - (n - 1) / 2).abs().compareTo(
-              (a - (n - 1) / 2).abs()));
-        final positioned = <int, Widget>{};
-        final xs = <double>[];
-        for (var i = 0; i < n; i++) {
-          xs.add(x);
-          x += sizes[i] - overlap;
-        }
-        for (final i in order) {
-          final s = sizes[i];
-          final rel = i - (n - 1) / 2;
-          // Центр выше, края ниже — дуга; крайние мягко уходят за экран.
-          final dy = rel.abs() * rel.abs() * base * 0.10;
-          final item = list[i];
-          final busy = item.busy;
-          final c1 = item.c1;
-          final c2 = item.c2;
-          positioned[i] = Positioned(
-            left: xs[i],
-            bottom: 2 - dy,
-            width: s,
-            height: s,
-            child: GestureDetector(
-              onTap: item.onTap,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // Блоб: радиальный градиент + мягкое свечение.
-                  Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        center: const Alignment(-0.25, -0.45),
-                        radius: 1.05,
-                        colors: [
-                          c1,
-                          Color.lerp(c1, c2, 0.55)!,
-                          const Color(0xFF120018),
-                        ],
-                        stops: const [0.0, 0.55, 1.0],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: c1.withValues(alpha: 0.42),
-                          blurRadius: 26,
-                          spreadRadius: 1,
-                          offset: const Offset(0, 10),
+        // Ширина слота: примерно треть экрана — в кадре видны центральный
+        // шар и соседи, а лента из n слотов всегда шире экрана и скроллится.
+        _slot = (w * 0.30).clamp(92.0, 132.0);
+        final side = (w - _slot) / 2;
+        _centerOnMiddleIfNeeded(n);
+
+        return NotificationListener<ScrollEndNotification>(
+          onNotification: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _snapToNearest();
+            });
+            return false;
+          },
+          child: ClipRect(
+            child: AnimatedBuilder(
+              animation: _scroll,
+              builder: (_, __) {
+                final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+                final centerIdx = offset / _slot;
+                final children = <Widget>[];
+                for (var i = 0; i < n; i++) {
+                  final d = (i - centerIdx).abs();
+                  final t = (d / 2.0).clamp(0.0, 1.0);
+                  final diam = widget.maxDiameter * (1.0 - 0.16 * t);
+                  final item = widget.items[i];
+
+                  children.add(SizedBox(
+                    width: _slot,
+                    height: widget.height,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: (_slot - diam) / 2,
+                          // Шары стоят на нижней кромке hero; по мере ухода
+                          // от центра шар чуть опускается — получается дуга.
+                          bottom: -6 - 10 * t,
+                          width: diam,
+                          height: diam,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: item.onTap,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: RadialGradient(
+                                      center: const Alignment(-0.3, -0.5),
+                                      radius: 1.15,
+                                      colors: [
+                                        Color.lerp(
+                                            item.c1, Colors.white, 0.22)!,
+                                        item.c1,
+                                        Color.lerp(item.c1, item.c2, 0.65)!,
+                                        Color.lerp(
+                                            item.c2, Colors.black, 0.55)!,
+                                      ],
+                                      stops: const [0.0, 0.35, 0.72, 1.0],
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: item.c1.withValues(alpha: 0.24),
+                                        blurRadius: 18,
+                                        offset: const Offset(0, 8),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                // Иконка внутри шара, у верхней кромки.
+                                Positioned(
+                                  top: diam * 0.10,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                    child: Icon(
+                                      _iconFor(item.title),
+                                      size: diam * 0.22,
+                                      color: Colors.white
+                                          .withValues(alpha: 0.96),
+                                      shadows: const [
+                                        Shadow(
+                                          color: Colors.black45,
+                                          blurRadius: 10,
+                                          offset: Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                // Подпись внутри, у нижней кромки шара.
+                                Positioned(
+                                  left: diam * 0.10,
+                                  right: diam * 0.10,
+                                  bottom: diam * 0.11,
+                                  child: Text(
+                                    item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize:
+                                          (diam * 0.10).clamp(11.0, 14.0),
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.12,
+                                      shadows: const [
+                                        Shadow(
+                                          color: Colors.black87,
+                                          blurRadius: 8,
+                                          offset: Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (item.busy)
+                                  Positioned(
+                                    top: diam * 0.14,
+                                    right: diam * 0.14,
+                                    child: SizedBox(
+                                      width: 15,
+                                      height: 15,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  // Объёмная иконка сверху, вылезает за пузырь (без эмодзи).
-                  Positioned(
-                    top: -s * 0.18,
-                    left: s * 0.22,
-                    right: s * 0.22,
-                    child: Transform.rotate(
-                      angle: (i - (n - 1) / 2) * 0.06,
-                      child: Icon(
-                        _iconFor(item.title),
-                        size: s * 0.34,
-                        color: Colors.white.withValues(alpha: 0.96),
-                        shadows: const [
-                          Shadow(
-                            color: Colors.black54,
-                            blurRadius: 14,
-                            offset: Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  // Подпись внутри, у нижнего края блоба.
-                  Positioned(
-                    left: s * 0.12,
-                    right: s * 0.12,
-                    bottom: s * 0.13,
-                    child: Text(
-                      item.title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: (s * 0.095).clamp(11.0, 14.0),
-                        fontWeight: FontWeight.w800,
-                        height: 1.12,
-                        shadows: const [
-                          Shadow(
-                            color: Colors.black87,
-                            blurRadius: 8,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (busy)
-                    const Positioned(
-                      top: 10,
-                      right: 10,
-                      child: SizedBox(
-                        width: 15,
-                        height: 15,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                  ));
+                }
+                return ListView.builder(
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  physics: const ClampingScrollPhysics(),
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  itemExtent: _slot,
+                  itemCount: n,
+                  itemBuilder: (_, i) => children[i],
+                );
+              },
             ),
-          );
-        }
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [for (final i in order) positioned[i]!],
+          ),
         );
       },
     );
