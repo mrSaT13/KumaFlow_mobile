@@ -1297,6 +1297,9 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                   // Стеклянная капсула: мягкий градиент, блик и тонкая грань.
                   // Positioned.fill — чтобы фон гарантированно растянулся на
                   // весь размер Stack (DecoratedBox без child схлопывается в 0).
+                  // Прозрачная стеклянная капсула: сквозь неё видно волну.
+                  // Тонированный полупрозрачный градиент + тонкая светлая
+                  // грань и мягкий блик, без тяжёлых непрозрачных заливок.
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -1305,27 +1308,22 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Color.lerp(item.c1, Colors.white, 0.28)!,
-                            item.c1,
-                            Color.lerp(item.c1, item.c2, 0.70)!,
-                            Color.lerp(item.c2, Colors.black, 0.30)!,
+                            Color.lerp(item.c1, Colors.white, 0.20)!
+                                .withValues(alpha: 0.34),
+                            item.c1.withValues(alpha: 0.26),
+                            item.c2.withValues(alpha: 0.20),
                           ],
-                          stops: const [0.0, 0.38, 0.76, 1.0],
+                          stops: const [0.0, 0.48, 1.0],
                         ),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          width: 1,
+                          color: Colors.white.withValues(alpha: 0.34),
+                          width: 1.2,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.32),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                          BoxShadow(
-                            color: item.c1.withValues(alpha: 0.18),
-                            blurRadius: 18,
-                            offset: const Offset(0, 4),
+                            color: item.c1.withValues(alpha: 0.16),
+                            blurRadius: 16,
+                            spreadRadius: 1,
                           ),
                         ],
                       ),
@@ -1336,10 +1334,10 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
-                          center: const Alignment(-0.45, -0.55),
-                          radius: 0.85,
+                          center: const Alignment(-0.40, -0.52),
+                          radius: 0.80,
                           colors: [
-                            Colors.white.withValues(alpha: 0.28),
+                            Colors.white.withValues(alpha: 0.22),
                             Colors.white.withValues(alpha: 0.0),
                           ],
                           stops: const [0.0, 1.0],
@@ -1356,12 +1354,12 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                       child: Icon(
                         _iconFor(item.title, iconCode: item.iconCode),
                         size: diam * 0.24,
-                        color: Colors.white.withValues(alpha: 0.95),
+                        color: Colors.white.withValues(alpha: 0.96),
                         shadows: const [
+                          // Тень по центру (без смещения) — не «убегает».
                           Shadow(
-                            color: Colors.black38,
-                            blurRadius: 8,
-                            offset: Offset(0, 3),
+                            color: Colors.black26,
+                            blurRadius: 6,
                           ),
                         ],
                       ),
@@ -1384,9 +1382,8 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                         height: 1.1,
                         shadows: const [
                           Shadow(
-                            color: Colors.black54,
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
+                            color: Colors.black26,
+                            blurRadius: 4,
                           ),
                         ],
                       ),
