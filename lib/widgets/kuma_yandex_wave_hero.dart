@@ -71,15 +71,18 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   Timer? _catalogRetry;
   int _catalogRetries = 0;
   bool _prefetching = false;
-  static final Map<String, Color> _coverAccentCache = {};
-  Color? _coverAccent;
-  String? _coverAccentSongId;
+  static final Map<String, List<Color>> _coverPaletteCache = {};
+  static final Set<String> _paletteLoading = {};
+  List<Color>? _coverPalette;
+  String? _coverPaletteSongId;
+  bool _preloadedWaveColors = false;
 
   @override
   void initState() {
     super.initState();
     _loadCatalog();
     _loadSeed();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _preloadWaveColors());
   }
 
   /// Сид волны («В стиле: артист» / «По треку: трек»): с сервера мозга,
@@ -119,16 +122,100 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     return raw;
   }
 
-  void _maybeLoadCoverAccent(Song? song) {
+  Color _makeVivid(Color c) {
+    final hsl = HSLColor.fromColor(c);
+    final s = hsl.saturation < 0.30
+        ? 0.65
+        : hsl.saturation.clamp(0.52, 0.92);
+    final l = hsl.lightness.clamp(0.40, 0.62);
+    return hsl.withSaturation(s).withLightness(l).toColor();
+  }
+
+  Color _shiftColor(Color base, double deg) {
+    final hsl = HSLColor.fromColor(base);
+    return _makeVivid(hsl
+        .withHue((hsl.hue + deg) % 360)
+        .toColor());
+  }
+
+  /// Собираем ровно 4 цвета для градиентной анимации: из обложки/жанра/
+  /// хеша трека + 4-й подтягиваем к акцентному цвету темы (соседний оттенок).
+  List<Color> _completePalette(List<Color> raw, Color themeAccent) {
+    final base = raw.isNotEmpty ? _makeVivid(raw.first) : const Color(0xFF7C3AED);
+    const shifts = [0.0, 24.0, -34.0, 52.0];
+    final out = <Color>[];
+    for (var i = 0; i < 4; i++) {
+      if (raw.length > i) {
+        out.add(_makeVivid(raw[i]));
+      } else {
+        out.add(_shiftColor(base, shifts[i]));
+      }
+    }
+    out[3] = _makeVivid(Color.lerp(out[3], themeAccent, 0.30)!);
+    return out;
+  }
+
+  bool _hueClose(Color a, Color b, [double tol = 18]) {
+    final ha = HSLColor.fromColor(a).hue;
+    final hb = HSLColor.fromColor(b).hue;
+    final d = (ha - hb).abs();
+    return d < tol || (360 - d) < tol;
+  }
+
+  Future<List<Color>?> _ensureCoverPalette(
+    String cover,
+    Color themeAccent,
+    SubsonicService subsonic,
+  ) async {
+    final cached = _coverPaletteCache[cover];
+    if (cached != null) return cached;
+    if (_paletteLoading.contains(cover)) return null;
+    _paletteLoading.add(cover);
+    try {
+      final url = subsonic.getCoverArtUrl(cover, size: 200);
+      if (url.isEmpty) return null;
+      final pg = await PaletteGenerator.fromImageProvider(
+        NetworkImage(url),
+        size: const Size(48, 48),
+        maximumColorCount: 8,
+      ).timeout(const Duration(seconds: 6));
+      final cands = <Color?>[
+        pg.vibrantColor?.color,
+        pg.lightVibrantColor?.color,
+        pg.dominantColor?.color,
+        pg.darkVibrantColor?.color,
+        pg.mutedColor?.color,
+        pg.lightMutedColor?.color,
+      ].whereType<Color>().toList();
+      if (cands.isEmpty) return null;
+      final distinct = <Color>[];
+      for (final c in cands) {
+        if (!distinct.any((e) => _hueClose(e, c))) distinct.add(c);
+        if (distinct.length >= 3) break;
+      }
+      final palette = _completePalette(distinct, themeAccent);
+      _coverPaletteCache[cover] = palette;
+      if (_coverPaletteCache.length > 80) {
+        _coverPaletteCache.remove(_coverPaletteCache.keys.first);
+      }
+      return palette;
+    } catch (_) {
+      return null;
+    } finally {
+      _paletteLoading.remove(cover);
+    }
+  }
+
+  void _maybeLoadCoverPalette(Song? song, Color themeAccent) {
     if (song == null) return;
-    if (_coverAccentSongId == song.id) return;
-    _coverAccentSongId = song.id;
-    _coverAccent = null;
+    if (_coverPaletteSongId == song.id) return;
+    _coverPaletteSongId = song.id;
+    _coverPalette = null;
     final cover = (song.coverArt ?? '').trim();
     if (cover.isEmpty) return;
-    final cached = _coverAccentCache[cover];
+    final cached = _coverPaletteCache[cover];
     if (cached != null) {
-      _coverAccent = cached;
+      _coverPalette = cached;
       return;
     }
     SubsonicService? subsonic;
@@ -137,50 +224,77 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     } catch (_) {
       return;
     }
-    final url = subsonic.getCoverArtUrl(cover, size: 200);
-    if (url.isEmpty) return;
     final songId = song.id;
+    unawaited(_ensureCoverPalette(cover, themeAccent, subsonic).then((pal) {
+      if (pal != null && mounted && _coverPaletteSongId == songId) {
+        setState(() => _coverPalette = pal);
+      }
+    }));
+  }
+
+  /// Заранее грузим палитры обложек волны в фоне (по одной, с паузой), чтобы
+  /// при переключении треков цвет менялся плавно и без задержки.
+  void _preloadWaveColors() {
+    if (_preloadedWaveColors || !mounted || widget.songs.isEmpty) return;
+    _preloadedWaveColors = true;
+    final theme = Theme.of(context).colorScheme.primary;
+    SubsonicService subsonic;
+    try {
+      subsonic = Provider.of<SubsonicService>(context, listen: false);
+    } catch (_) {
+      return;
+    }
+    final covers = <String>[];
+    for (final s in widget.songs) {
+      final c = (s.coverArt ?? '').trim();
+      if (c.isNotEmpty && !covers.contains(c)) covers.add(c);
+      if (covers.length >= 10) break;
+    }
     unawaited(() async {
-      try {
-        final palette = await PaletteGenerator.fromImageProvider(
-          NetworkImage(url),
-          size: const Size(48, 48),
-          maximumColorCount: 8,
-        ).timeout(const Duration(seconds: 6));
-        final c =
-            palette.vibrantColor?.color ?? palette.dominantColor?.color;
-        if (c == null) return;
-        _coverAccentCache[cover] = c;
-        if (_coverAccentCache.length > 60) {
-          _coverAccentCache.remove(_coverAccentCache.keys.first);
-        }
-        if (!mounted || _coverAccentSongId != songId) return;
-        setState(() => _coverAccent = c);
-      } catch (_) {}
+      for (final cover in covers) {
+        if (!mounted) return;
+        if (_coverPaletteCache.containsKey(cover)) continue;
+        await Future.delayed(const Duration(milliseconds: 600));
+        await _ensureCoverPalette(cover, theme, subsonic);
+      }
     }());
   }
 
-  /// Цвет волны под текущий трек:
-  /// 1) акцент из обложки (PaletteGenerator), если удалось достать;
-  /// 2) цвет жанра из словаря волны;
-  /// 3) детерминированный «рандом» по id трека, слегка подтянутый
-  ///    к акцентному цвету темы (похожий соседний оттенок).
-  Color _accentForTrack(Song? cur, List<Song> fallback, Color themeAccent) {
+  /// 4 цвета волны под текущий трек:
+  /// 1) палитра обложки (PaletteGenerator, до 3 разных оттенков);
+  /// 2) иначе цвет жанра из словаря волны;
+  /// 3) иначе детерминированный «рандом» по id трека;
+  /// 4) четвёртый цвет — похожий сосед, подтянутый к акценту темы.
+  List<Color> _paletteForTrack(
+      Song? cur, List<Song> fallback, Color themeAccent) {
     if (cur != null) {
-      if (_coverAccent != null) return _coverAccent!;
+      if (_coverPalette != null && _coverPaletteSongId == cur.id) {
+        return _coverPalette!;
+      }
+      final cover = (cur.coverArt ?? '').trim();
+      final cached = cover.isNotEmpty ? _coverPaletteCache[cover] : null;
+      if (cached != null) return cached;
       final g = (cur.genre ?? '').trim();
-      if (g.isNotEmpty) return waveGenreColor(g);
-      final h = (cur.id.hashCode.abs() % 360).toDouble();
-      final base = HSLColor.fromAHSL(1, h, 0.62, 0.54).toColor();
-      return Color.lerp(base, themeAccent, 0.18)!;
+      Color base;
+      if (g.isNotEmpty) {
+        base = waveGenreColor(g);
+      } else {
+        final h = (cur.id.hashCode.abs() % 360).toDouble();
+        base = HSLColor.fromAHSL(1, h, 0.65, 0.52).toColor();
+      }
+      return _completePalette([base], themeAccent);
     }
-    return _accentFor(fallback);
+    return _completePalette([_accentFor(fallback)], themeAccent);
   }
 
   @override
   void didUpdateWidget(KumaYandexWaveHero oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.songs.isEmpty && widget.songs.isNotEmpty) _loadCatalog();
+    if (oldWidget.songs.isEmpty && widget.songs.isNotEmpty) {
+      _loadCatalog();
+      _preloadedWaveColors = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _preloadWaveColors());
+    }
   }
 
   Future<void> _loadCatalog() async {
@@ -416,9 +530,10 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
             ? cur
             : (cur ?? (waveSongs.isNotEmpty ? waveSongs.first : null));
         _maybeLoadComment(commentSong);
-        _maybeLoadCoverAccent(commentSong);
+        _maybeLoadCoverPalette(commentSong, themeAccent);
         if (commentSong != null) _loadBeat(commentSong.id);
-        final accent = _accentForTrack(commentSong, widget.songs, themeAccent);
+        final palette = _paletteForTrack(commentSong, widget.songs, themeAccent);
+        final accent = palette.first;
         final isThisWavePlaying = isWavePlayingNow(
           isPlaying: player.isPlaying,
           currentSongId: cur?.id,
@@ -511,6 +626,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                     if (variant == 'v3') {
                       return VibeWaveBackground(
                         accent: accent,
+                        palette: palette,
                         genre: commentSong?.genre,
                         energy: _energy,
                         bpm: _bpm,
@@ -1389,86 +1505,24 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                   // Стеклянная капсула: мягкий градиент, блик и тонкая грань.
                   // Positioned.fill — чтобы фон гарантированно растянулся на
                   // весь размер Stack (DecoratedBox без child схлопывается в 0).
-                  // Плотная градиентная капсула как в бекапе: цвет виден
-                  // чётко, без сильной прозрачности и без тени поверх текста.
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color.lerp(item.c1, Colors.white, 0.28)!,
-                            item.c1,
-                            Color.lerp(item.c1, item.c2, 0.72)!,
-                            Color.lerp(item.c2, Colors.black, 0.32)!,
-                          ],
-                          stops: const [0.0, 0.38, 0.76, 1.0],
-                        ),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          width: 1.2,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          center: const Alignment(-0.40, -0.52),
-                          radius: 0.80,
-                          colors: [
-                            Colors.white.withValues(alpha: 0.22),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                          stops: const [0.0, 1.0],
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Цветовой индикатор капсулы (маленькая точка-огонёк).
+                  // Ghost-капсула как в референсе: без круга/фона, только
+                  // белая иконка сверху и подпись снизу (фон волны виден).
                   Positioned(
-                    top: diam * 0.10,
-                    right: diam * 0.12,
-                    child: Container(
-                      width: (diam * 0.105).clamp(8.0, 12.0),
-                      height: (diam * 0.105).clamp(8.0, 12.0),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [
-                            Color.lerp(item.c2, Colors.white, 0.55)!,
-                            item.c1,
-                          ],
-                        ),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.75),
-                          width: 1.2,
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Аккуратная иконка внутри, у верхней кромки.
-                  Positioned(
-                    top: diam * 0.13,
+                    top: diam * 0.16,
                     left: 0,
                     right: 0,
                     child: Center(
                       child: Icon(
                         _iconFor(item.title, iconCode: item.iconCode),
-                        size: diam * 0.24,
-                        color: Colors.white.withValues(alpha: 0.96),
+                        size: diam * 0.27,
+                        color: Colors.white.withValues(alpha: 0.94),
                       ),
                     ),
                   ),
-                  // Подпись внутри, у нижней кромки капсулы.
                   Positioned(
-                    left: diam * 0.12,
-                    right: diam * 0.12,
-                    bottom: diam * 0.13,
+                    left: 0,
+                    right: 0,
+                    bottom: diam * 0.16,
                     child: Text(
                       item.title,
                       maxLines: 2,
@@ -1476,7 +1530,7 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.97),
-                        fontSize: (diam * 0.105).clamp(10.0, 13.0),
+                        fontSize: (diam * 0.115).clamp(11.0, 14.0),
                         fontWeight: FontWeight.w700,
                         height: 1.1,
                       ),

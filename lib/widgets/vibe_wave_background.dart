@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -21,6 +22,10 @@ import 'wave/wave_mood.dart';
 class VibeWaveBackground extends StatefulWidget {
   /// Акцент — доминанта обложки (как WaveTrio[0] на ПК) или жанровый цвет.
   final Color? accent;
+
+  /// 4-цветная палитра волны (обложка/жанр/рандом/сосед акцента).
+  /// Плавно перетекает при смене трека.
+  final List<Color>? palette;
 
   /// Жанр текущего трека — выбирает пресет bend/rays/neon.
   final String? genre;
@@ -50,6 +55,7 @@ class VibeWaveBackground extends StatefulWidget {
   const VibeWaveBackground({
     super.key,
     this.accent,
+    this.palette,
     this.genre,
     this.energy = 0.5,
     this.bpm = 120,
@@ -127,6 +133,20 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
   final ValueNotifier<int> _frame = ValueNotifier(0);
   double _time = 0;
   double _energyShown = 0.5;
+  late List<Color> _paletteShown;
+
+  List<Color> _targetPalette() {
+    final p = widget.palette;
+    if (p != null && p.length >= 4) return p.take(4).toList();
+    final base = widget.accent ?? const Color(0xFF7C3AED);
+    final hsl = HSLColor.fromColor(base);
+    Color sh(double dh, double ds, double dl) => hsl
+        .withHue(((hsl.hue + dh) % 360 + 360) % 360)
+        .withSaturation((hsl.saturation + ds).clamp(0.0, 1.0))
+        .withLightness((hsl.lightness + dl).clamp(0.35, 0.7))
+        .toColor();
+    return [sh(0, 0, 0), sh(24, 0, -0.08), sh(-34, -0.05, 0.05), sh(52, 0, 0)];
+  }
   Duration? _lastTick;
   bool _visible = true;
   bool _appActive = true;
@@ -138,6 +158,7 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _energyShown = widget.energy.clamp(0.0, 1.0);
+    _paletteShown = _targetPalette();
     _load();
     _applyTicker();
   }
@@ -211,6 +232,12 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
         ? 0.04
         : (widget.isPlaying ? widget.energy.clamp(0.0, 1.0) : 0.20);
     _energyShown += (target - _energyShown) * (dt * 3).clamp(0.0, 1.0);
+    // Плавное перетекание 4-цветной палитры при смене трека.
+    final targetPalette = _targetPalette();
+    final k = (dt * 1.6).clamp(0.0, 1.0);
+    for (var i = 0; i < _paletteShown.length; i++) {
+      _paletteShown[i] = Color.lerp(_paletteShown[i], targetPalette[i], k)!;
+    }
     _frame.value++;
   }
 
@@ -273,6 +300,7 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
                       program: _program!,
                       fragTime: _time,
                       accent: widget.accent,
+                      palette: List<Color>.from(_paletteShown),
                       genre: widget.genre,
                       energy: _energyShown.clamp(0.0, 1.0),
                       bpm: widget.bpm.clamp(60.0, 200.0),
@@ -305,6 +333,7 @@ class _VibePainter extends CustomPainter {
   final ui.FragmentProgram program;
   final double fragTime;
   final Color? accent;
+  final List<Color> palette;
   final String? genre;
   final double energy;
   final double bpm;
@@ -316,6 +345,7 @@ class _VibePainter extends CustomPainter {
     required this.program,
     required this.fragTime,
     required this.accent,
+    required this.palette,
     required this.genre,
     required this.energy,
     required this.bpm,
@@ -387,8 +417,22 @@ class _VibePainter extends CustomPainter {
     shader.setFloat(i++, shape.bend);
     shader.setFloat(i++, energy);
     shader.setFloat(i++, beat);
-    shader.setFloat(i++, 0.0); // uScream — источника скрима нет
+    shader.setFloat(i++, 0.0); // uScream - источника скрима нет
     shader.setFloat(i++, mood == WaveMood.fire ? 0.85 : 0.0);
+    // 4-цветная палитра (vec3 x4) — в конец, как объявлено в шейдере.
+    for (var k = 0; k < 4; k++) {
+      final c = k < palette.length
+          ? palette[k]
+          : HSLColor.fromColor(accent ?? const Color(0xFF7C3AED))
+              .withHue((HSLColor.fromColor(accent ?? const Color(0xFF7C3AED))
+                          .hue +
+                      k * 28.0) %
+                  360)
+              .toColor();
+      shader.setFloat(i++, c.r);
+      shader.setFloat(i++, c.g);
+      shader.setFloat(i++, c.b);
+    }
 
     canvas.drawRect(
         Rect.fromLTWH(0, 0, size.width, size.height), Paint()..shader = shader);
@@ -401,6 +445,7 @@ class _VibePainter extends CustomPainter {
   bool shouldRepaint(covariant _VibePainter old) =>
       fragTime != old.fragTime ||
       accent != old.accent ||
+      !listEquals(palette, old.palette) ||
       genre != old.genre ||
       energy != old.energy ||
       bpm != old.bpm ||

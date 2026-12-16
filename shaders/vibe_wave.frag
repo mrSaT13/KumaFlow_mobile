@@ -21,6 +21,10 @@ uniform float uEnergy;
 uniform float uBeat;
 uniform float uScream;
 uniform float uFxFire;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+uniform vec3 uC4;
 
 out vec4 fragColor;
 
@@ -119,18 +123,19 @@ void main() {
   float f = n3;
   float f2 = marble;
 
-  vec3 base = hue2rgb(fract(0.895 + uHue + f * 0.12));
-  vec3 deep = hue2rgb(fract(0.955 + uHue + f * 0.10));
-  vec3 accent = hue2rgb(fract(0.925 + uHue + f2 * 0.10));
-
+  // 4-цветная палитра трека: плавное распределение по шуму/времени.
   vec3 lumW = vec3(0.2126, 0.7152, 0.0722);
-  base = mix(vec3(dot(base, lumW)), base, 0.82);
-  deep = mix(vec3(dot(deep, lumW)), deep, 0.82);
-  accent = mix(vec3(dot(accent, lumW)), accent, 0.82);
+  vec3 p1 = mix(vec3(dot(uC1, lumW)), uC1, 0.82);
+  vec3 p2 = mix(vec3(dot(uC2, lumW)), uC2, 0.82);
+  vec3 p3 = mix(vec3(dot(uC3, lumW)), uC3, 0.82);
+  vec3 p4 = mix(vec3(dot(uC4, lumW)), uC4, 0.82);
+  vec3 base = mix(p1, p2, smoothstep(-0.65, 0.65, f));
+  vec3 deep = mix(p2, p3, smoothstep(-0.45, 0.65, f2));
+  vec3 accent = mix(p3, p4, smoothstep(-0.25, 0.75, f));
 
   vec3 col = mix(deep * 0.6, base, smoothstep(-0.55, 0.65, f));
   col = mix(col, accent, smoothstep(0.05, 0.55, f2) * 0.55);
-  col = mix(col, vec3(1.03, 0.99, 0.94), smoothstep(0.55, 0.92, f2));
+  col = mix(col, mix(p4, vec3(1.03, 0.99, 0.94), 0.55), smoothstep(0.55, 0.92, f2));
   col += base * (1.0 - smoothstep(0.0, 0.5, abs(f))) * 0.08;
   float g = exp(-dot(uv, uv) * 3.0);
   col += mix(vec3(1.0), base, 0.35) * g * (0.38 - 0.18 * bgL);
