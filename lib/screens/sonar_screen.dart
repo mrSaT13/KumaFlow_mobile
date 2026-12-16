@@ -145,6 +145,7 @@ class _SonarScreenState extends State<SonarScreen>
         _coverageNote = coverageNote;
       });
     } catch (e) {
+      debugPrint('[Sonar] check failed: $e');
       if (!mounted) return;
       setState(() {
         _phase = _SonarPhase.ready;
@@ -385,6 +386,7 @@ class _SonarScreenState extends State<SonarScreen>
         );
       });
     } catch (e) {
+      debugPrint('[Sonar] recognize failed: $e');
       if (!mounted) return;
       setState(() {
         _phase = _SonarPhase.done;

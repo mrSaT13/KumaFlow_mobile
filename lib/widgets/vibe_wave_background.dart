@@ -173,16 +173,16 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
   }
 
   void _applyTicker() {
-    // Плавный стоп: сначала гасим энергию (~350 мс), потом полностью останавливаем
-    // тикер — так анимация не обрывается рывком и не ест ресурсы в фоне.
-    final want = _visible && _appActive;
+    // Плавный стоп: на паузе (или когда hero вне экрана / приложение в фоне)
+    // останавливаем тикер — анимация замирает и не тратит GPU/батарею.
+    final want = _visible && _appActive && widget.isPlaying;
     _stopTimer?.cancel();
     if (want) {
       if (_ticker == null) _ticker = createTicker(_onTick)..start();
       return;
     }
     _stopTimer = Timer(const Duration(milliseconds: 350), () {
-      if (_visible || _appActive || !mounted) return;
+      if ((_visible && _appActive && widget.isPlaying) || !mounted) return;
       _lastTick = null;
       _ticker?.stop();
       _ticker?.dispose();

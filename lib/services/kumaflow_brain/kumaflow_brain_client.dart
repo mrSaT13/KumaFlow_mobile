@@ -643,8 +643,10 @@ class KumaFlowBrainClient {
   /// (Настройки → Автоматизация → Сонар), кнопку микрофона не показываем.
   /// ВАЖНО: путь — /api/sonar/ БЕЗ /status (такого роута на сервере нет,
   /// server/app/api/sonar.py + docs/mobile-integration.md).
+  // ВАЖНО: путь без завершающего слэша — иначе FastAPI отвечает 308
+  // редиректом на /api/sonar, и Dio теряет авторизацию/запрос висит.
   Future<Map<String, dynamic>> sonarStatus() =>
-      _get('/api/sonar/', null, const Duration(seconds: 35));
+      _get('/api/sonar', null, const Duration(seconds: 35));
 
   /// Запуск снятия отпечатков библиотеки (нужен admin-токен мозга).
   Future<Map<String, dynamic>> sonarEnroll(
@@ -751,5 +753,76 @@ class KumaFlowBrainClient {
   Future<Map<String, dynamic>> prefetchCovers(List<String> trackIds,
       {int size = 300}) {
     return _post('/api/covers/prefetch', {'track_ids': trackIds, 'size': size});
+  }
+
+  // ---------- audiobookshelf через мозг (v0.5.x) ----------
+  // Клиент не знает ABS-адрес/токен: мозг проксирует каталог, главы, прогресс,
+  // стрим и обложки. Книги не попадают в tracks/рекомендации.
+  Future<Map<String, dynamic>> audiobooksHome({int limit = 12}) =>
+      _get('/api/audiobooks/home', {'limit': limit.clamp(1, 50)});
+
+  Future<Map<String, dynamic>> audiobooksLibraries() =>
+      _get('/api/audiobooks/libraries');
+
+  Future<Map<String, dynamic>> audiobooksBooks({
+    String libraryId = '',
+    String q = '',
+    String filter = 'all',
+    int page = 0,
+    int limit = 50,
+  }) {
+    return _get('/api/audiobooks/books', {
+      if (libraryId.trim().isNotEmpty) 'library_id': libraryId.trim(),
+      if (q.trim().isNotEmpty) 'q': q.trim(),
+      'filter': filter,
+      'page': page < 0 ? 0 : page,
+      'limit': limit.clamp(1, 100),
+    });
+  }
+
+  Future<Map<String, dynamic>> audiobookDetail(String itemId) =>
+      _get('/api/audiobooks/books/${Uri.encodeComponent(itemId)}');
+
+  Future<Map<String, dynamic>> audiobookProgress(String itemId) =>
+      _get('/api/audiobooks/books/${Uri.encodeComponent(itemId)}/progress');
+
+  Future<Map<String, dynamic>> audiobookSaveProgress(
+    String itemId, {
+    required double currentSec,
+    double? durationSec,
+    bool? isFinished,
+  }) {
+    return _put('/api/audiobooks/books/${Uri.encodeComponent(itemId)}/progress', {
+      'current_sec': currentSec,
+      if (durationSec != null) 'duration_sec': durationSec,
+      if (isFinished != null) 'is_finished': isFinished,
+    });
+  }
+
+  String _absAuthedUrl(String path, [Map<String, String>? query]) {
+    final params = <String, String>{
+      ...?query,
+      if (authToken != null && authToken!.isNotEmpty) 'token': authToken!,
+    };
+    final base = Uri.parse('$_b$path');
+    return params.isEmpty
+        ? base.toString()
+        : base.replace(queryParameters: params).toString();
+  }
+
+  /// Полный URL обложки книги через мозг (токен в query — для <img>).
+  String audiobookCoverUrl(String itemId, {int width = 400}) {
+    return _absAuthedUrl(
+      '/api/audiobooks/covers/${Uri.encodeComponent(itemId)}',
+      {'width': '${width.clamp(32, 1600)}'},
+    );
+  }
+
+  /// Полный URL стрима файла книги через мозг (токен в query — для just_audio).
+  String audiobookStreamUrl(String itemId, {String? fileId}) {
+    return _absAuthedUrl(
+      '/api/audiobooks/books/${Uri.encodeComponent(itemId)}/stream',
+      {if (fileId != null && fileId.isNotEmpty) 'file': fileId},
+    );
   }
 }

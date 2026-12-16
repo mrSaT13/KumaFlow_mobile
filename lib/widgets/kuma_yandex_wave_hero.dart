@@ -334,8 +334,16 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     final arcH = arcMaxD + 48;
     final bottomPad = arcMaxD + 40;
 
-    return Consumer<PlayerProvider>(
-      builder: (context, player, _) {
+    // Selector вместо Consumer: PlayerProvider уведомляет каждые 500мс о
+    // позиции трека; перестраиваем hero только при смене трека/play-pause/
+    // имени очереди — иначе весь hero (и капсулы) перерисовывался дважды в
+    // секунду и интерфейс периодически подтормаживал.
+    return Selector<PlayerProvider, String>(
+      selector: (_, p) =>
+          '${p.currentSong?.id ?? ''}|${p.isPlaying ? '1' : '0'}|'
+          '${p.currentQueueName ?? ''}',
+      builder: (context, _, __) {
+        final player = context.read<PlayerProvider>();
         final cur = player.currentSong;
         final waveSongs = widget.songs;
         final inWave = cur != null && waveSongs.any((s) => s.id == cur.id);
@@ -413,7 +421,17 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           ]);
         }
 
-        return Container(
+        return ShaderMask(
+          // Мягко растворяем нижнюю кромку hero в фоне страницы — без
+          // резкой линии на переходе к секциям ниже.
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.white, Colors.white, Colors.transparent],
+            stops: [0.0, 0.94, 1.0],
+          ).createShader(rect),
+          child: Container(
           margin: EdgeInsets.zero,
           height: cardHeight,
           clipBehavior: Clip.antiAlias,
@@ -434,8 +452,9 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                       mood: waveMoodForGenre(commentSong?.genre),
                       enabledFx: PlayerUiSettingsService().getWaveFxEnabled(),
                     );
-                    // V_K Vibe всегда с живой V3-анимацией.
-                    if (widget.vibeLayout || variant == 'v3') {
+                    // Вид волны (V1/V2/V3) работает и в V_K Vibe:
+                    // V3 — живой шейдер vibe, V2 — блобы, V1 — статичный градиент.
+                    if (variant == 'v3') {
                       return VibeWaveBackground(
                         accent: accent,
                         genre: commentSong?.genre,
@@ -856,6 +875,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
               ],
             ],
           ),
+          ),
         );
       },
     );
@@ -1258,9 +1278,9 @@ class _WaveArcCardsState extends State<_WaveArcCards>
         final w = constraints.maxWidth;
         final n = widget.items.length;
         if (n == 0) return const SizedBox.shrink();
-        // Компактные капсулы с мягким перекрытием: в кадре центральная и
-        // соседние, лента из n слотов всегда шире экрана и скроллится.
-        _slot = (widget.maxDiameter * 0.80).clamp(70.0, 108.0);
+        // Капсулы стоят свободно, без наложения «круг на круге», но дугой:
+        // центральная выше/крупнее, соседние чуть ниже/меньше.
+        _slot = (widget.maxDiameter * 1.03).clamp(72.0, 112.0);
         if (!_initialized || _lastCount != n) {
           _initialized = true;
           _lastCount = n;
@@ -1279,7 +1299,7 @@ class _WaveArcCardsState extends State<_WaveArcCards>
         for (final i in order) {
           final d = (i - centerIdx).abs();
           final t = (d / 2.0).clamp(0.0, 1.0);
-          final diam = widget.maxDiameter * (1.0 - 0.14 * t);
+          final diam = widget.maxDiameter * (1.0 - 0.12 * t);
           final item = widget.items[i];
           final left = w / 2 + (i * _slot - _offset) - diam / 2;
           final top = widget.height + 6 + 8 * t - diam;
@@ -1319,13 +1339,6 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                           color: Colors.white.withValues(alpha: 0.34),
                           width: 1.2,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: item.c1.withValues(alpha: 0.16),
-                            blurRadius: 16,
-                            spreadRadius: 1,
-                          ),
-                        ],
                       ),
                     ),
                   ),
@@ -1355,13 +1368,6 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                         _iconFor(item.title, iconCode: item.iconCode),
                         size: diam * 0.24,
                         color: Colors.white.withValues(alpha: 0.96),
-                        shadows: const [
-                          // Тень по центру (без смещения) — не «убегает».
-                          Shadow(
-                            color: Colors.black26,
-                            blurRadius: 6,
-                          ),
-                        ],
                       ),
                     ),
                   ),
@@ -1380,12 +1386,6 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                         fontSize: (diam * 0.105).clamp(10.0, 13.0),
                         fontWeight: FontWeight.w700,
                         height: 1.1,
-                        shadows: const [
-                          Shadow(
-                            color: Colors.black26,
-                            blurRadius: 4,
-                          ),
-                        ],
                       ),
                     ),
                   ),
