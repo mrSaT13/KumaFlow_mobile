@@ -54,6 +54,12 @@ class _AudiobookshelfScreenState extends State<AudiobookshelfScreen> {
       }
       return;
     }
+    // Если локально ABS не настроен — проверить интеграцию на мозге.
+    if (!_svc.isConfigured) {
+      try {
+        await _svc.refreshBrainAvailability(force: true);
+      } catch (_) {}
+    }
     if (_svc.isConfigured) _fetch();
   }
 
@@ -84,6 +90,7 @@ class _AudiobookshelfScreenState extends State<AudiobookshelfScreen> {
         }
       }
     } catch (e) {
+      debugPrint('[ABS] fetch failed: $e');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ABS error: $e')));
     } finally {
       if (mounted) setState(() => _loading = false);

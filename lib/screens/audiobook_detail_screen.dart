@@ -9,6 +9,7 @@ import '../widgets/app_gradient_background.dart';
 import '../services/audiobookshelf_service.dart';
 import '../services/auto_dj_service.dart';
 import '../services/offline_service.dart';
+import '../utils/audiobook_helper.dart';
 import '../providers/player_provider.dart';
 import '../models/song.dart';
 import '../models/book.dart';
@@ -181,10 +182,11 @@ class _AudiobookDetailScreenState extends State<AudiobookDetailScreen> with Widg
     try {
       final base = _svc.getUrl();
       final token = _svc.getToken();
+      final useBrain = _svc.isBrainMode;
       final meta = _detail ?? widget.initialData;
       final total = _audioFiles.isEmpty ? 1 : _audioFiles.length;
       final perFile = <String, double>{};
-      final count = await _offline.downloadBook(itemId: widget.itemId, audioFiles: _audioFiles, baseUrl: base, token: token, bookMeta: meta, onFileProgress: (fid, p) {
+      final count = await _offline.downloadBook(itemId: widget.itemId, audioFiles: _audioFiles, baseUrl: useBrain ? '' : base, token: useBrain ? '' : token, bookMeta: meta, urlBuilder: useBrain ? (iid, fid) => _svc.getFileDownloadUrl(iid, fid) : null, onFileProgress: (fid, p) {
         perFile[fid] = p;
         double sum = 0;
         for (final v in perFile.values) {
@@ -204,7 +206,9 @@ class _AudiobookDetailScreenState extends State<AudiobookDetailScreen> with Widg
         if (coverUrl.isNotEmpty && _offline.getBookCoverPath(widget.itemId) == null) {
           final client = HttpClient();
           final req = await client.getUrl(Uri.parse(coverUrl));
-          req.headers.set('Authorization', 'Bearer ${token}');
+          if (!useBrain && token.isNotEmpty) {
+            req.headers.set('Authorization', 'Bearer $token');
+          }
           final resp = await req.close();
           if (resp.statusCode == 200) {
             final bytes = <int>[];
@@ -244,6 +248,48 @@ class _AudiobookDetailScreenState extends State<AudiobookDetailScreen> with Widg
         : _chapters;
     final audioFiles = _audioFiles;
     final player = context.read<PlayerProvider>();
+
+    // Brain-режим: мозг уже размаппил главы на файлы (parts).
+    final brainPartsRaw = (_detail ?? widget.initialData)['brain_parts'];
+    if (brainPartsRaw is List && brainPartsRaw.isNotEmpty) {
+      final parts = brainPartsRaw.whereType<Map>().toList();
+      final chaptersBrain = AudiobookHelper.brainPartChapters(parts);
+      player.setAbsBookContext(
+        itemId: widget.itemId,
+        chapters: chaptersBrain.map((c) => c.toJson()).toList(),
+        totalDuration: _totalDuration,
+      );
+      final playlistBrain = AudiobookHelper.buildBrainPlaylist(
+        itemId: widget.itemId,
+        parts: parts,
+        title: _getTitle(),
+        author: _getAuthor(),
+        svc: _svc,
+        offline: _offline,
+      );
+      if (playlistBrain.isEmpty) return;
+      final posB = calculateChapterIndexAndPosition(chaptersBrain, startTime);
+      int startIdxB = posB.index >= 0 ? posB.index : 0;
+      if (_totalDuration > 0 && startTime >= _totalDuration - 1.0) {
+        startIdxB = 0;
+      }
+      if (startIdxB >= playlistBrain.length) startIdxB = 0;
+      double offsetB = posB.position;
+      if (startIdxB < chaptersBrain.length) {
+        offsetB =
+            offsetB.clamp(0, chaptersBrain[startIdxB].duration).toDouble();
+      }
+      final initialPosB = offsetB > 0.5
+          ? Duration(milliseconds: (offsetB * 1000).round())
+          : null;
+      player.playSong(
+        playlistBrain[startIdxB],
+        playlist: playlistBrain,
+        startIndex: startIdxB,
+        initialPosition: initialPosB,
+      );
+      return;
+    }
 
     // Determine file mapping Lissen-style
     // Set ABS sync context for provider (for progress sync)

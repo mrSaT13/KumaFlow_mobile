@@ -58,6 +58,9 @@ class PlayerUiSettingsService {
   static const String _keyHomeMyWaveYandex = 'home_mywave_yandex_style';
   // V_K Vibe — альтернативный вид главной (анимация + большая Play + капсулы).
   static const String _keyHomeVibeStyle = 'home_vibe_style';
+  // Книги Audiobookshelf: блок «Продолжить слушать» на главной и вкладка в нижней панели.
+  static const String _keyHomeShowBooks = 'home_show_books';
+  static const String _keyShowBooksTab = 'show_books_tab';
 
   static final PlayerUiSettingsService _instance =
       PlayerUiSettingsService._internal();
@@ -128,10 +131,13 @@ class PlayerUiSettingsService {
   final ValueNotifier<bool> homeMyWaveShowCountNotifier = ValueNotifier(true);
   final ValueNotifier<bool> homeMyWaveYandexNotifier = ValueNotifier(true);
   final ValueNotifier<bool> homeVibeStyleNotifier = ValueNotifier(false);
+  final ValueNotifier<bool> homeShowBooksNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> showBooksTabNotifier = ValueNotifier(true);
 
   /// v1 | v2 | v3 — вид фона «Моей волны» (как Hero на ПК).
   /// V3 — WebGL-шейдер под музыку, как выбрано в настройках ПК-плеера.
   final ValueNotifier<String> homeMyWaveVariantNotifier = ValueNotifier('v3');
+
   /// arc | scroll — как показаны капсулы волны: дуга или прямой скролл.
   final ValueNotifier<String> homeWaveCapsuleStyleNotifier =
       ValueNotifier('arc');
@@ -225,6 +231,8 @@ class PlayerUiSettingsService {
     homeMyWaveShowCountNotifier.value = getHomeMyWaveShowCount();
     homeMyWaveYandexNotifier.value = getHomeMyWaveYandex();
     homeVibeStyleNotifier.value = getHomeVibeStyle();
+    homeShowBooksNotifier.value = getHomeShowBooks();
+    showBooksTabNotifier.value = getShowBooksTab();
     final variant = getHomeMyWaveVariant();
     homeMyWaveVariantNotifier.value =
         (variant == 'v1' || variant == 'v3') ? variant : 'v2';
@@ -251,6 +259,8 @@ class PlayerUiSettingsService {
     _keyHomeMyWaveV2,
     _keyHomeShowAiDaily,
     _keyHomeMyWaveVariant,
+    _keyHomeShowBooks,
+    _keyShowBooksTab,
   ];
 
   Future<void> resetHomeToLightDefaults() async {
@@ -290,6 +300,8 @@ class PlayerUiSettingsService {
     homeShowDailyPlaylistNotifier.value = false;
     homeShowYandexSimilarNotifier.value = false;
     homeShowAiDailyNotifier.value = false;
+    homeShowBooksNotifier.value = false;
+    await _prefs!.setBool(_keyHomeShowBooks, false);
   }
 
   Future<void> setShowVolumeSlider(bool show) async {
@@ -648,8 +660,7 @@ class PlayerUiSettingsService {
     homeMyWaveYandexNotifier.value = v;
   }
 
-  bool getHomeMyWaveYandex() =>
-      _prefs?.getBool(_keyHomeMyWaveYandex) ?? true;
+  bool getHomeMyWaveYandex() => _prefs?.getBool(_keyHomeMyWaveYandex) ?? true;
 
   /// V_K Vibe — отдельный вид главной; при включении выключает
   /// полноэкранную волну и V2 (два вида одновременно не активны).
@@ -666,6 +677,23 @@ class PlayerUiSettingsService {
   }
 
   bool getHomeVibeStyle() => _prefs?.getBool(_keyHomeVibeStyle) ?? false;
+
+  Future<void> setHomeShowBooks(bool v) async {
+    await initialize();
+    await _prefs!.setBool(_keyHomeShowBooks, v);
+    homeShowBooksNotifier.value = v;
+  }
+
+  bool getHomeShowBooks() => _prefs?.getBool(_keyHomeShowBooks) ?? true;
+
+  Future<void> setShowBooksTab(bool v) async {
+    await initialize();
+    await _prefs!.setBool(_keyShowBooksTab, v);
+    showBooksTabNotifier.value = v;
+  }
+
+  bool getShowBooksTab() => _prefs?.getBool(_keyShowBooksTab) ?? true;
+
   Future<void> setHomeMyWaveVariant(String v) async {
     final safe = (v == 'v1' || v == 'v3') ? v : 'v2';
     await initialize();
@@ -745,6 +773,8 @@ class PlayerUiSettingsService {
     homeMyWaveShowCountNotifier.dispose();
     homeMyWaveYandexNotifier.dispose();
     homeMyWaveVariantNotifier.dispose();
+    homeShowBooksNotifier.dispose();
+    showBooksTabNotifier.dispose();
     waveFxVersionNotifier.dispose();
   }
 }

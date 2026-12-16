@@ -1134,6 +1134,8 @@ class OfflineService extends ChangeNotifier {
     required String token,
     Function(String fileId, double progress)? onFileProgress,
     Map<String, dynamic>? bookMeta,
+    /// Свой построитель URL файла (режим мозга: /api/audiobooks/.../stream).
+    String Function(String itemId, String fileId)? urlBuilder,
   }) async {
     if (!CacheSettingsService().getMusicCacheEnabled()) {
       debugPrint('[OfflineService] skip downloadBook (disabled) $itemId');
@@ -1144,13 +1146,17 @@ class OfflineService extends ChangeNotifier {
     for (final f in audioFiles) {
       final fid = f['ino']?.toString() ?? '';
       if (fid.isEmpty) continue;
-      final url = '$baseUrl/api/items/$itemId/file/$fid?token=$token';
+      final url = urlBuilder != null
+          ? urlBuilder(itemId, fid)
+          : '$baseUrl/api/items/$itemId/file/$fid?token=$token';
       final success = await _downloadAbsFile(itemId: itemId, fileId: fid, url: url, token: token, onProgress: (p) => onFileProgress?.call(fid, p));
       if (success) ok++;
     }
     // Fallback single file book (no fileId) — try play endpoint
     if (audioFiles.isEmpty || (audioFiles.length == 1 && ok == 0)) {
-      final url = '$baseUrl/api/items/$itemId/play?token=$token';
+      final url = urlBuilder != null
+          ? urlBuilder(itemId, '')
+          : '$baseUrl/api/items/$itemId/play?token=$token';
       final success = await _downloadAbsFile(itemId: itemId, fileId: 'single', url: url, token: token, onProgress: (p) => onFileProgress?.call('single', p));
       if (success) ok++;
     }
@@ -1165,7 +1171,9 @@ class OfflineService extends ChangeNotifier {
     try {
       final client = HttpClient();
       final req = await client.getUrl(Uri.parse(url));
-      req.headers.set('Authorization', 'Bearer $token');
+      if (token.isNotEmpty) {
+        req.headers.set('Authorization', 'Bearer $token');
+      }
       final resp = await req.close();
       if (resp.statusCode != 200) throw Exception('HTTP ${resp.statusCode}');
       final mime = resp.headers.contentType?.mimeType ?? 'audio/mpeg';

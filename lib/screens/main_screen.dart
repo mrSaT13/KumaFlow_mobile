@@ -29,6 +29,7 @@ import 'fantasy_screen.dart';
 import 'tv_home_screen.dart';
 import 'audiobookshelf_screen.dart';
 import '../services/audiobookshelf_service.dart';
+import '../services/player_ui_settings_service.dart';
 import '../services/ai_mix_service.dart';
 import '../services/offline_service.dart';
 import '../services/remote_control/remote_discovery.dart';
@@ -63,6 +64,7 @@ class _MainScreenState extends State<MainScreen> {
   // Реагируем только на реальную смену offline-флага, иначе главная
   // перезапрашивала getAlbumList2/getRandomSongs каждые 5-6 секунд.
   bool? _lastOfflineNotified;
+  bool _absWasVisible = false;
 
   /// PlayerProvider не имеет BuildContext — сообщения о недоступных треках
   /// приходят через ValueNotifier, показываем их snackbar'ом здесь.
@@ -94,6 +96,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   bool get _absVisible {
+    if (!PlayerUiSettingsService().getShowBooksTab()) return false;
     final abs = AudiobookshelfService();
     return abs.enabled || abs.isConfigured;
   }
@@ -118,6 +121,21 @@ class _MainScreenState extends State<MainScreen> {
   void _onAbsToggled() {
     if (!mounted) return;
     setState(() {
+      final nowVisible = _absVisible;
+      if (nowVisible != _absWasVisible) {
+        // Вкладка «Книги» стоит перед «Настройками»: при добавлении/скрытии
+        // сдвигаем индекс, чтобы остаться на том же экране.
+        if (nowVisible) {
+          if (_currentIndex >= 4) _currentIndex++;
+        } else {
+          if (_currentIndex > 4) {
+            _currentIndex--;
+          } else if (_currentIndex == 4) {
+            _currentIndex = 0;
+          }
+        }
+        _absWasVisible = nowVisible;
+      }
       final max = _screens.length - 1;
       if (_currentIndex > max) _currentIndex = max;
     });
@@ -239,6 +257,9 @@ class _MainScreenState extends State<MainScreen> {
     _remoteToastTimer?.cancel();
     AudiobookshelfService().enabledNotifier.removeListener(_onAbsToggled);
     AudiobookshelfService().availableNotifier.removeListener(_onAbsToggled);
+    PlayerUiSettingsService()
+        .showBooksTabNotifier
+        .removeListener(_onAbsToggled);
     try {
       _noticePlayer?.userNotice.removeListener(_onPlayerNotice);
     } catch (_) {}
@@ -255,6 +276,8 @@ class _MainScreenState extends State<MainScreen> {
     _checkTvMode();
     AudiobookshelfService().enabledNotifier.addListener(_onAbsToggled);
     AudiobookshelfService().availableNotifier.addListener(_onAbsToggled);
+    PlayerUiSettingsService().showBooksTabNotifier.addListener(_onAbsToggled);
+    _absWasVisible = _absVisible;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         final abs = AudiobookshelfService();

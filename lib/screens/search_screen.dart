@@ -185,6 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (AudiobookshelfService().isConfigured) {
       try {
         final books = await AudiobookshelfService().searchBooks(query);
+        debugPrint('[Search] "$query" books=${books.length}');
         if (mounted && _query == query) {
           setState(() => _bookResults = books);
         }
@@ -192,6 +193,7 @@ class _SearchScreenState extends State<SearchScreen> {
         debugPrint('[Search] audiobookshelf failed: $e');
       }
     } else {
+      debugPrint('[Search] ABS not configured, skip books');
       if (mounted && _query == query) setState(() => _bookResults = const []);
     }
 

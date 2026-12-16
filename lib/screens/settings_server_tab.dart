@@ -1036,7 +1036,12 @@ class _AudiobookshelfSettingsTileState extends State<_AudiobookshelfSettingsTile
   @override
   void initState() {
     super.initState();
+    _abs.availableNotifier.addListener(_onAbsAvailability);
     _load();
+  }
+
+  void _onAbsAvailability() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -1044,10 +1049,15 @@ class _AudiobookshelfSettingsTileState extends State<_AudiobookshelfSettingsTile
     _urlCtrl.text = _abs.getUrl();
     _tokenCtrl.text = _abs.getToken();
     if (mounted) setState(() { _enabled = _abs.enabled; _loading = false; });
+    try {
+      await _abs.refreshBrainAvailability(force: true);
+    } catch (_) {}
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _abs.availableNotifier.removeListener(_onAbsAvailability);
     _urlCtrl.dispose();
     _tokenCtrl.dispose();
     super.dispose();
@@ -1071,7 +1081,9 @@ class _AudiobookshelfSettingsTileState extends State<_AudiobookshelfSettingsTile
           ),
           title: const Text('Audiobookshelf', style: TextStyle(fontSize: 16)),
           subtitle: Text(
-            _enabled ? 'Включено' : 'Выключено',
+            _abs.isBrainMode
+                ? 'Подключено через KumaFlow Brain'
+                : (_enabled ? 'Включено' : 'Выключено'),
             style: TextStyle(fontSize: 13, color: widget.isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText),
           ),
           trailing: Switch(
@@ -1082,6 +1094,33 @@ class _AudiobookshelfSettingsTileState extends State<_AudiobookshelfSettingsTile
             },
           ),
         ),
+        if (_abs.isBrainMode) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Книги приходят с мозга — локальный ABS настраивать не нужно',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: widget.isDark
+                          ? AppTheme.darkSecondaryText
+                          : AppTheme.lightSecondaryText,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      NavigationHelper.push(context, const AudiobookshelfScreen()),
+                  icon: const Icon(CupertinoIcons.book, size: 18),
+                  label: const Text('Книги'),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (_enabled) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

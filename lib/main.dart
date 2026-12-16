@@ -278,6 +278,13 @@ void main() async {
   final brainSettings = KumaFlowBrainSettings();
   _timedInit('brain', () => brainSettings.load());
   final brainBridge = KumaFlowBrainBridge(brainSettings);
+  // Книги: если интеграция Audiobookshelf включена на мозге, клиент сам
+  // подхватит её (виджет на главной) без локальной настройки ABS.
+  try {
+    AudiobookshelfService().attachBrain(brainBridge);
+  } catch (e) {
+    debugPrint('[Init] Audiobookshelf attachBrain failed: $e');
+  }
   brainBridge.onAutoAction = (msg) {
     try {
       final ctx = navigatorKey.currentContext;

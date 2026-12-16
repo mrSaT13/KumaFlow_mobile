@@ -116,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _dailyCacheKey = '';
   bool _dailyLoading = false;
   Future<List<Map<String, dynamic>>>? _booksFuture;
+  String _booksModeKey = '';
   DateTime _booksFetchedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   String? _username;
@@ -130,6 +131,11 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadUsername();
     _scrollController.addListener(_onScroll);
+    // Книги: если интеграция Audiobookshelf активна на мозге — виджет на
+    // главной появится сам, без похода в настройки.
+    try {
+      unawaited(AudiobookshelfService().refreshBrainAvailability());
+    } catch (_) {}
   }
 
   @override
@@ -275,12 +281,17 @@ class _HomeScreenState extends State<HomeScreen> {
           off.getDownloadedBooks().catchError((_) => <Map<String, dynamic>>[]);
       return _booksFuture!;
     }
+    final svc = AudiobookshelfService();
+    final modeKey = svc.isBrainMode ? 'brain' : 'local';
     final now = DateTime.now();
-    if (_booksFuture != null && now.difference(_booksFetchedAt).inMinutes < 5) {
+    if (_booksFuture != null &&
+        _booksModeKey == modeKey &&
+        now.difference(_booksFetchedAt).inMinutes < 5) {
       return _booksFuture!;
     }
+    _booksModeKey = modeKey;
     _booksFetchedAt = now;
-    _booksFuture = AudiobookshelfService()
+    _booksFuture = svc
         .fetchContinueListeningWithFallback()
         .catchError((_) => <Map<String, dynamic>>[]);
     return _booksFuture!;
@@ -336,8 +347,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final l10n = AppLocalizations.of(context)!;
     final isLocal =
         context.select<AuthProvider, bool>((a) => a.isLocalOnlyMode);
-    final isAuthOffline = context.select<AuthProvider, bool>(
-        (a) => a.state == AuthState.offlineMode);
+    final isAuthOffline = context
+        .select<AuthProvider, bool>((a) => a.state == AuthState.offlineMode);
     final isServiceOffline =
         context.select<OfflineService, bool>((s) => s.isOfflineMode);
     final show = isLocal || isAuthOffline || isServiceOffline;
@@ -354,8 +365,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: EdgeInsets.zero,
                 constraints:
                     const BoxConstraints.tightFor(width: 40, height: 40),
-                tooltip:
-                    isLocal ? l10n.localFilesModeBanner : l10n.offlineModeBanner,
+                tooltip: isLocal
+                    ? l10n.localFilesModeBanner
+                    : l10n.offlineModeBanner,
                 onPressed: () {
                   if (isLocal) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -379,7 +391,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   }());
                 },
                 icon: Icon(
-                  isLocal ? CupertinoIcons.folder_fill : CupertinoIcons.wifi_slash,
+                  isLocal
+                      ? CupertinoIcons.folder_fill
+                      : CupertinoIcons.wifi_slash,
                   size: 20,
                   color: isLocal ? Colors.indigo : Colors.orange,
                 ),
@@ -404,1736 +418,1814 @@ class _HomeScreenState extends State<HomeScreen> {
     return LayoutBuilder(builder: (context, constraints) {
       // Полная высота области главной под шапкой (без системного статус-бара
       // и SliverAppBar 44): hero занимает её целиком по высоте, а не 64%.
-      final double heroViewportH = constraints.maxHeight -
-          MediaQuery.of(context).padding.top -
-          44.0;
+      final double heroViewportH =
+          constraints.maxHeight - MediaQuery.of(context).padding.top - 44.0;
       return Stack(
-      children: [
-        // Gradient background (outside Scaffold) - longer, more visible
-        Positioned.fill(
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  accentColor.withValues(alpha: 0.5),
-                  accentColor.withValues(alpha: 0.3),
-                  accentColor.withValues(alpha: 0.15),
-                  accentColor.withValues(alpha: 0.05),
-                  Colors.transparent,
-                ],
-                stops: const [0.0, 0.15, 0.35, 0.6, 1.0],
+        children: [
+          // Gradient background (outside Scaffold) - longer, more visible
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    accentColor.withValues(alpha: 0.5),
+                    accentColor.withValues(alpha: 0.3),
+                    accentColor.withValues(alpha: 0.15),
+                    accentColor.withValues(alpha: 0.05),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.15, 0.35, 0.6, 1.0],
+                ),
               ),
             ),
           ),
-        ),
-        Scaffold(
-          backgroundColor: Colors.transparent,
-          body: RefreshIndicator(
-            onRefresh: () async {
-              _refreshMyWave();
-              // Also refresh library if needed
-              await context.read<LibraryProvider>().refresh();
-            },
-            child: CustomScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverToBoxAdapter(child: SyncProgressBanner()),
-                SliverAppBar(
-                  pinned: true,
-                  floating: true,
-                  expandedHeight: isDesktop ? 64 : 44,
-                  collapsedHeight: isDesktop ? 64 : 44,
-                  backgroundColor: isDark
-                      ? const Color(0xFF121212).withValues(alpha: 0.72)
-                      : Colors.white.withValues(alpha: 0.82),
-                  surfaceTintColor: Colors.transparent,
-                  elevation: 0,
-                  scrolledUnderElevation: 8,
-                  shadowColor: Colors.black.withValues(alpha: 0.35),
-                  flexibleSpace: ClipRect(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              accentColor.withValues(
-                                  alpha: (isDark ? 0.40 : 0.20) * intensity),
-                              accentColor.withValues(
-                                  alpha: (isDark ? 0.16 : 0.08) * intensity),
-                              (isDark ? Colors.black : Colors.white)
-                                  .withValues(alpha: 0.0),
-                            ],
-                            stops: const [0.0, 0.55, 1.0],
-                          ),
-                          border: Border(
-                            bottom: BorderSide(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : Colors.black.withValues(alpha: 0.07),
-                              width: 1,
-                            ),
-                          ),
-                        ),
-                        child: FlexibleSpaceBar(
-                          titlePadding:
-                              EdgeInsets.only(left: hPad, bottom: 8, right: 96),
-                          title: Text(
-                            _getGreeting(),
-                            style: TextStyle(
-                              fontSize: isDesktop ? 22 : 18,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? Colors.white : Colors.black,
-                              letterSpacing: -0.3,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black
-                                      .withValues(alpha: isDark ? 0.65 : 0.22),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 1),
-                                ),
-                                if (isDark)
-                                  Shadow(
-                                    color: Colors.black.withValues(alpha: 0.9),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 0),
-                                  ),
+          Scaffold(
+            backgroundColor: Colors.transparent,
+            body: RefreshIndicator(
+              onRefresh: () async {
+                _refreshMyWave();
+                // Also refresh library if needed
+                await context.read<LibraryProvider>().refresh();
+              },
+              child: CustomScrollView(
+                controller: _scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(child: SyncProgressBanner()),
+                  SliverAppBar(
+                    pinned: true,
+                    floating: true,
+                    expandedHeight: isDesktop ? 64 : 44,
+                    collapsedHeight: isDesktop ? 64 : 44,
+                    backgroundColor: isDark
+                        ? const Color(0xFF121212).withValues(alpha: 0.72)
+                        : Colors.white.withValues(alpha: 0.82),
+                    surfaceTintColor: Colors.transparent,
+                    elevation: 0,
+                    scrolledUnderElevation: 8,
+                    shadowColor: Colors.black.withValues(alpha: 0.35),
+                    flexibleSpace: ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                accentColor.withValues(
+                                    alpha: (isDark ? 0.40 : 0.20) * intensity),
+                                accentColor.withValues(
+                                    alpha: (isDark ? 0.16 : 0.08) * intensity),
+                                (isDark ? Colors.black : Colors.white)
+                                    .withValues(alpha: 0.0),
                               ],
+                              stops: const [0.0, 0.55, 1.0],
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            border: Border(
+                              bottom: BorderSide(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : Colors.black.withValues(alpha: 0.07),
+                                width: 1,
+                              ),
+                            ),
+                          ),
+                          child: FlexibleSpaceBar(
+                            titlePadding: EdgeInsets.only(
+                                left: hPad, bottom: 8, right: 96),
+                            title: Text(
+                              _getGreeting(),
+                              style: TextStyle(
+                                fontSize: isDesktop ? 22 : 18,
+                                fontWeight: FontWeight.w800,
+                                color: isDark ? Colors.white : Colors.black,
+                                letterSpacing: -0.3,
+                                shadows: [
+                                  Shadow(
+                                    color: Colors.black.withValues(
+                                        alpha: isDark ? 0.65 : 0.22),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                  if (isDark)
+                                    Shadow(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.9),
+                                      blurRadius: 20,
+                                      offset: const Offset(0, 0),
+                                    ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  actions: [
-                    if (isDesktop) const SizedBox(width: 8),
-                    _buildHeaderStatusAction(),
-                    ArrivalsBell(
-                        iconColor: isDark ? Colors.white : Colors.black),
-                    IconButton(
-                      icon: AnimatedRotation(
-                        turns: _showQuickActions ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 220),
-                        child: Icon(Icons.keyboard_arrow_down_rounded,
-                            color: isDark ? Colors.white : Colors.black),
+                    actions: [
+                      if (isDesktop) const SizedBox(width: 8),
+                      _buildHeaderStatusAction(),
+                      ArrivalsBell(
+                          iconColor: isDark ? Colors.white : Colors.black),
+                      IconButton(
+                        icon: AnimatedRotation(
+                          turns: _showQuickActions ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 220),
+                          child: Icon(Icons.keyboard_arrow_down_rounded,
+                              color: isDark ? Colors.white : Colors.black),
+                        ),
+                        tooltip: _showQuickActions
+                            ? 'Свернуть действия'
+                            : 'Показать действия',
+                        onPressed: () => setState(
+                            () => _showQuickActions = !_showQuickActions),
                       ),
-                      tooltip: _showQuickActions
-                          ? 'Свернуть действия'
-                          : 'Показать действия',
-                      onPressed: () => setState(
-                          () => _showQuickActions = !_showQuickActions),
-                    ),
-                  ],
-                ),
-                SliverToBoxAdapter(
-                  child: Consumer4<LibraryProvider, RecommendationService,
-                      YandexMusicProvider, MLService>(
-                    builder: (context, libraryProvider, recommendationService,
-                        yandexProvider, mlService, _) {
-                      if (libraryProvider.isLoading &&
-                          !libraryProvider.isInitialized) {
-                        return _buildLoadingState(isDesktop, hPad);
-                      }
+                    ],
+                  ),
+                  SliverToBoxAdapter(
+                    child: Consumer4<LibraryProvider, RecommendationService,
+                        YandexMusicProvider, MLService>(
+                      builder: (context, libraryProvider, recommendationService,
+                          yandexProvider, mlService, _) {
+                        if (libraryProvider.isLoading &&
+                            !libraryProvider.isInitialized) {
+                          return _buildLoadingState(isDesktop, hPad);
+                        }
 
-                      final allSongs = libraryProvider.randomSongs;
-                      final key = _computeRandomKey(allSongs) +
-                          '|' +
-                          recommendationService.bannedArtistsKey;
+                        final allSongs = libraryProvider.randomSongs;
+                        final key = _computeRandomKey(allSongs) +
+                            '|' +
+                            recommendationService.bannedArtistsKey;
 
-                      // Онлайн-режим: волну строит KumaFlow Brain, и она должна
-                      // работать даже когда локальные рекомендации выключены
-                      // (телефон не грузим). Локальный пайплайн — офлайн-фолбэк.
-                      var brainWaveActive = false;
-                      try {
-                        final bridge =
-                            Provider.of<KumaFlowBrainBridge>(context,
-                                listen: false);
-                        brainWaveActive =
-                            bridge.isActive && !libraryProvider.isOfflineNow;
-                      } catch (_) {}
+                        // Онлайн-режим: волну строит KumaFlow Brain, и она должна
+                        // работать даже когда локальные рекомендации выключены
+                        // (телефон не грузим). Локальный пайплайн — офлайн-фолбэк.
+                        var brainWaveActive = false;
+                        try {
+                          final bridge = Provider.of<KumaFlowBrainBridge>(
+                              context,
+                              listen: false);
+                          brainWaveActive =
+                              bridge.isActive && !libraryProvider.isOfflineNow;
+                        } catch (_) {}
 
-                      if ((recommendationService.enabled || brainWaveActive) &&
-                          key.isNotEmpty) {
-                        if (key != _lastRandomKey) {
-                          // В офлайне — только играемое (скачанное/локальное),
-                          // иначе волна генерилась из серверных треков без файлов.
-                          final sourceSongs = libraryProvider.isOfflineNow
-                              ? libraryProvider.playablePool()
-                              : (libraryProvider.cachedAllSongs.isNotEmpty
-                                  ? libraryProvider.cachedAllSongs
-                                  : allSongs);
-                          var filteredSongs = libraryProvider.mergeLocalLibrary
-                              ? sourceSongs
-                              : sourceSongs.where((s) => !s.isLocal).toList();
-                          // Fallback to source if filtering emptied the pool (e.g. only locals in DB)
-                          if (filteredSongs.isEmpty && sourceSongs.isNotEmpty) {
-                            filteredSongs = sourceSongs;
-                          }
-                          // Стадия 1 — волна сразу (дешёвая, 30 шт): hero играет мгновенно.
-                          // Старые кэши не сбрасываем в пустоту — волна остаётся тапабельной.
-                          // Стадия 2 — миксы только после синка, из синхронизированной БД.
-                          final wavePool = List<Song>.from(filteredSongs);
-                          final waveKey = key;
-                          final libRef = libraryProvider;
-                          final recRef = recommendationService;
-                          final mlRef = mlService;
-                          // Генерация волны со спиннером как на ПК (isGenerating):
-                          // кадр N+1 рисует спиннер, тяжёлый скоринг — после его
-                          // отрисовки (иначе спиннер не успевает показаться).
-                          _waveGenerating = true;
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (!mounted) return;
-                            setState(() {});
-                            WidgetsBinding.instance
-                                .addPostFrameCallback((_) async {
-                              if (!mounted || _lastRandomKey != waveKey) return;
-                              // Онлайн — приоритет KumaFlow Brain, без локального
-                              // ML-скоринга (телефон не грузим). Офлайн или без
-                              // моста — локальная волна, как раньше.
-                              List<Song>? brainSongs;
-                              if (!libraryProvider.isOfflineNow) {
-                                brainSongs = await _homeBrainWave();
-                                if (!mounted || _lastRandomKey != waveKey) {
-                                  return;
-                                }
-                              }
-                              final myWave = (brainSongs != null &&
-                                      brainSongs.isNotEmpty)
-                                  ? brainSongs
-                                  : mlRef.generateLocalMyWave(
-                                      songs: wavePool,
-                                      count: 30,
-                                    );
-                              if (!mounted || _lastRandomKey != waveKey) return;
-                              setState(() {
-                                _cachedMyWave = myWave;
-                                _waveGenerating = false;
-                              });
-                              try {
-                                MixCacheService().saveHome(
-                                    waveKey, const {}, const [], myWave);
-                              } catch (_) {}
-                              if (!recRef.enabled) {
-                                // Онлайн без локальных рекомендаций: персоналку
-                                // и миксы не считаем (не грузим телефон), hero
-                                // уже собран из KumaFlow Brain.
-                                _cachedPersonalized = const [];
-                                _cachedMixes = const {};
-                              } else {
-                              final myWaveIds = myWave.map((s) => s.id).toSet();
-                              final remaining = wavePool
-                                  .where((s) => !myWaveIds.contains(s.id))
-                                  .toList();
-                              final poolForMixes =
-                                  remaining.length >= 15 ? remaining : wavePool;
-                              // Персоналка асинхронно — убирает лаг 5с при тапе звезд.
-                              final cachedPool = List<Song>.from(poolForMixes);
-                              Future.microtask(() {
-                                final feed = recRef
-                                    .getPersonalizedFeed(cachedPool, limit: 10);
+                        if ((recommendationService.enabled ||
+                                brainWaveActive) &&
+                            key.isNotEmpty) {
+                          if (key != _lastRandomKey) {
+                            // В офлайне — только играемое (скачанное/локальное),
+                            // иначе волна генерилась из серверных треков без файлов.
+                            final sourceSongs = libraryProvider.isOfflineNow
+                                ? libraryProvider.playablePool()
+                                : (libraryProvider.cachedAllSongs.isNotEmpty
+                                    ? libraryProvider.cachedAllSongs
+                                    : allSongs);
+                            var filteredSongs = libraryProvider
+                                    .mergeLocalLibrary
+                                ? sourceSongs
+                                : sourceSongs.where((s) => !s.isLocal).toList();
+                            // Fallback to source if filtering emptied the pool (e.g. only locals in DB)
+                            if (filteredSongs.isEmpty &&
+                                sourceSongs.isNotEmpty) {
+                              filteredSongs = sourceSongs;
+                            }
+                            // Стадия 1 — волна сразу (дешёвая, 30 шт): hero играет мгновенно.
+                            // Старые кэши не сбрасываем в пустоту — волна остаётся тапабельной.
+                            // Стадия 2 — миксы только после синка, из синхронизированной БД.
+                            final wavePool = List<Song>.from(filteredSongs);
+                            final waveKey = key;
+                            final libRef = libraryProvider;
+                            final recRef = recommendationService;
+                            final mlRef = mlService;
+                            // Генерация волны со спиннером как на ПК (isGenerating):
+                            // кадр N+1 рисует спиннер, тяжёлый скоринг — после его
+                            // отрисовки (иначе спиннер не успевает показаться).
+                            _waveGenerating = true;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!mounted) return;
+                              setState(() {});
+                              WidgetsBinding.instance
+                                  .addPostFrameCallback((_) async {
                                 if (!mounted || _lastRandomKey != waveKey)
                                   return;
-                                setState(() => _cachedPersonalized = feed);
-                              });
-                              // Миксы — только когда синк не пишет в БД.
-                              // Единый лоадер (SharedMixesLoader): тот же ключ/пул что
-                              // у экрана Миксов + single-flight — изолят считается
-                              // один раз на оба экрана, второй читает кэш/ждёт Future.
-                              Future(() async {
-                                for (var i = 0; i < 90; i++) {
-                                  if (!mounted || _lastRandomKey != waveKey)
+                                // Онлайн — приоритет KumaFlow Brain, без локального
+                                // ML-скоринга (телефон не грузим). Офлайн или без
+                                // моста — локальная волна, как раньше.
+                                List<Song>? brainSongs;
+                                if (!libraryProvider.isOfflineNow) {
+                                  brainSongs = await _homeBrainWave();
+                                  if (!mounted || _lastRandomKey != waveKey) {
                                     return;
-                                  if (!libRef.isSyncing) break;
-                                  await Future.delayed(
-                                      const Duration(seconds: 1));
+                                  }
                                 }
+                                final myWave = (brainSongs != null &&
+                                        brainSongs.isNotEmpty)
+                                    ? brainSongs
+                                    : mlRef.generateLocalMyWave(
+                                        songs: wavePool,
+                                        count: 30,
+                                      );
                                 if (!mounted || _lastRandomKey != waveKey)
                                   return;
-                                if (libRef.isSyncing) return;
-                                final freshPool =
-                                    await libRef.getPoolForMix(limit: 700);
-                                final pool = freshPool.length >= 15
-                                    ? freshPool
-                                    : poolForMixes;
-                                final mixes =
-                                    await SharedMixesLoader().getAllMixes(
-                                  pool: pool,
-                                  bannedKey: recRef.bannedArtistsKey,
-                                  rec: recRef,
-                                );
-                                if (!mounted || _lastRandomKey != waveKey)
-                                  return;
-                                if (mixes.isEmpty) return;
-                                setState(() => _cachedMixes = mixes);
-                              });
-                              }
-                            });
-                          });
-                          // AI Mix: 12 diverse tracks under My Wave
-                          if (PlayerUiSettingsService().getHomeShowAiMix()) {
-                            final aiPool = List<Song>.from(filteredSongs)
-                              ..shuffle();
-                            final aiMix = <Song>[];
-                            final seenAiArtists = <String>{};
-                            for (final s in aiPool) {
-                              if (s.artist != null &&
-                                  seenAiArtists.add(s.artist!.toLowerCase()))
-                                aiMix.add(s);
-                              else if (s.artist == null) aiMix.add(s);
-                              if (aiMix.length >= 12) break;
-                            }
-                            if (aiMix.length < 12) {
-                              for (final s in aiPool) {
-                                if (!aiMix.any((r) => r.id == s.id)) {
-                                  aiMix.add(s);
-                                  if (aiMix.length >= 12) break;
-                                }
-                              }
-                            }
-                            _cachedAiMix = aiMix;
-                            _cachedAiMixName = 'AI Mix';
-                            if (aiMix.isNotEmpty) {
-                              // Название микса: сначала кэш (12ч), потом LLM
-                              // KumaFlow Brain, и только затем локальный AI.
-                              final mixCacheKey =
-                                  '${aiMix.length}|${aiMix.take(3).map((s) => s.id).join(',')}';
-                              Future(() async {
-                                String? aiName;
-                                const ttlMs = 12 * 60 * 60 * 1000;
-                                // 1) кэш названий.
+                                setState(() {
+                                  _cachedMyWave = myWave;
+                                  _waveGenerating = false;
+                                });
                                 try {
-                                  final p =
-                                      await SharedPreferences.getInstance();
-                                  final raw = p.getString('ai_mix_name_v1');
-                                  if (raw != null && raw.isNotEmpty) {
-                                    final j = jsonDecode(raw);
-                                    if (j is Map) {
-                                      final e = j[mixCacheKey];
-                                      if (e is Map) {
-                                        final ts = e['ts'] is num
-                                            ? (e['ts'] as num).toInt()
-                                            : 0;
-                                        final t = (e['name'] ?? '').toString();
-                                        if (t.isNotEmpty &&
-                                            DateTime.now()
-                                                    .millisecondsSinceEpoch -
-                                                ts <
-                                                ttlMs) {
-                                          aiName = t;
+                                  MixCacheService().saveHome(
+                                      waveKey, const {}, const [], myWave);
+                                } catch (_) {}
+                                if (!recRef.enabled) {
+                                  // Онлайн без локальных рекомендаций: персоналку
+                                  // и миксы не считаем (не грузим телефон), hero
+                                  // уже собран из KumaFlow Brain.
+                                  _cachedPersonalized = const [];
+                                  _cachedMixes = const {};
+                                } else {
+                                  final myWaveIds =
+                                      myWave.map((s) => s.id).toSet();
+                                  final remaining = wavePool
+                                      .where((s) => !myWaveIds.contains(s.id))
+                                      .toList();
+                                  final poolForMixes = remaining.length >= 15
+                                      ? remaining
+                                      : wavePool;
+                                  // Персоналка асинхронно — убирает лаг 5с при тапе звезд.
+                                  final cachedPool =
+                                      List<Song>.from(poolForMixes);
+                                  Future.microtask(() {
+                                    final feed = recRef.getPersonalizedFeed(
+                                        cachedPool,
+                                        limit: 10);
+                                    if (!mounted || _lastRandomKey != waveKey)
+                                      return;
+                                    setState(() => _cachedPersonalized = feed);
+                                  });
+                                  // Миксы — только когда синк не пишет в БД.
+                                  // Единый лоадер (SharedMixesLoader): тот же ключ/пул что
+                                  // у экрана Миксов + single-flight — изолят считается
+                                  // один раз на оба экрана, второй читает кэш/ждёт Future.
+                                  Future(() async {
+                                    for (var i = 0; i < 90; i++) {
+                                      if (!mounted || _lastRandomKey != waveKey)
+                                        return;
+                                      if (!libRef.isSyncing) break;
+                                      await Future.delayed(
+                                          const Duration(seconds: 1));
+                                    }
+                                    if (!mounted || _lastRandomKey != waveKey)
+                                      return;
+                                    if (libRef.isSyncing) return;
+                                    final freshPool =
+                                        await libRef.getPoolForMix(limit: 700);
+                                    final pool = freshPool.length >= 15
+                                        ? freshPool
+                                        : poolForMixes;
+                                    final mixes =
+                                        await SharedMixesLoader().getAllMixes(
+                                      pool: pool,
+                                      bannedKey: recRef.bannedArtistsKey,
+                                      rec: recRef,
+                                    );
+                                    if (!mounted || _lastRandomKey != waveKey)
+                                      return;
+                                    if (mixes.isEmpty) return;
+                                    setState(() => _cachedMixes = mixes);
+                                  });
+                                }
+                              });
+                            });
+                            // AI Mix: 12 diverse tracks under My Wave
+                            if (PlayerUiSettingsService().getHomeShowAiMix()) {
+                              final aiPool = List<Song>.from(filteredSongs)
+                                ..shuffle();
+                              final aiMix = <Song>[];
+                              final seenAiArtists = <String>{};
+                              for (final s in aiPool) {
+                                if (s.artist != null &&
+                                    seenAiArtists.add(s.artist!.toLowerCase()))
+                                  aiMix.add(s);
+                                else if (s.artist == null) aiMix.add(s);
+                                if (aiMix.length >= 12) break;
+                              }
+                              if (aiMix.length < 12) {
+                                for (final s in aiPool) {
+                                  if (!aiMix.any((r) => r.id == s.id)) {
+                                    aiMix.add(s);
+                                    if (aiMix.length >= 12) break;
+                                  }
+                                }
+                              }
+                              _cachedAiMix = aiMix;
+                              _cachedAiMixName = 'AI Mix';
+                              if (aiMix.isNotEmpty) {
+                                // Название микса: сначала кэш (12ч), потом LLM
+                                // KumaFlow Brain, и только затем локальный AI.
+                                final mixCacheKey =
+                                    '${aiMix.length}|${aiMix.take(3).map((s) => s.id).join(',')}';
+                                Future(() async {
+                                  String? aiName;
+                                  const ttlMs = 12 * 60 * 60 * 1000;
+                                  // 1) кэш названий.
+                                  try {
+                                    final p =
+                                        await SharedPreferences.getInstance();
+                                    final raw = p.getString('ai_mix_name_v1');
+                                    if (raw != null && raw.isNotEmpty) {
+                                      final j = jsonDecode(raw);
+                                      if (j is Map) {
+                                        final e = j[mixCacheKey];
+                                        if (e is Map) {
+                                          final ts = e['ts'] is num
+                                              ? (e['ts'] as num).toInt()
+                                              : 0;
+                                          final t =
+                                              (e['name'] ?? '').toString();
+                                          if (t.isNotEmpty &&
+                                              DateTime.now()
+                                                          .millisecondsSinceEpoch -
+                                                      ts <
+                                                  ttlMs) {
+                                            aiName = t;
+                                          }
                                         }
                                       }
                                     }
-                                  }
-                                } catch (_) {}
-                                // 2) LLM мозга.
-                                if (aiName == null) {
-                                  try {
-                                    final client = Provider.of<
-                                            KumaFlowBrainBridge>(context,
-                                        listen: false)
-                                        .client;
-                                    if (client != null) {
-                                      final artists = aiMix
-                                          .take(6)
-                                          .map((s) => s.artist ?? '')
-                                          .where((a) => a.isNotEmpty)
-                                          .toSet()
-                                          .join(', ');
-                                      aiName = await client.chatText(
-                                        'Придумай короткое название (2–4 слова, '
-                                        'без кавычек и эмодзи) для персонального '
-                                        'музыкального микса. Исполнители: $artists. '
-                                        'Только название.',
-                                        maxTokens: 40,
-                                        temperature: 0.9,
-                                      );
-                                    }
                                   } catch (_) {}
-                                }
-                                // 3) локальный AI (свои ключи).
-                                if (aiName == null &&
-                                    AiService().isConfigured) {
+                                  // 2) LLM мозга.
+                                  if (aiName == null) {
+                                    try {
+                                      final client =
+                                          Provider.of<KumaFlowBrainBridge>(
+                                                  context,
+                                                  listen: false)
+                                              .client;
+                                      if (client != null) {
+                                        final artists = aiMix
+                                            .take(6)
+                                            .map((s) => s.artist ?? '')
+                                            .where((a) => a.isNotEmpty)
+                                            .toSet()
+                                            .join(', ');
+                                        aiName = await client.chatText(
+                                          'Придумай короткое название (2–4 слова, '
+                                          'без кавычек и эмодзи) для персонального '
+                                          'музыкального микса. Исполнители: $artists. '
+                                          'Только название.',
+                                          maxTokens: 40,
+                                          temperature: 0.9,
+                                        );
+                                      }
+                                    } catch (_) {}
+                                  }
+                                  // 3) локальный AI (свои ключи).
+                                  if (aiName == null &&
+                                      AiService().isConfigured) {
+                                    try {
+                                      aiName = await AiService()
+                                          .generateMixName(aiMix,
+                                              hint: 'AI mix');
+                                    } catch (_) {}
+                                  }
+                                  // 4) ни мозга, ни AI — генеративный шаблон,
+                                  // чтобы подпись никогда не была пустой.
+                                  if ((aiName ?? '').trim().isEmpty) {
+                                    aiName = _templateMixName(aiMix);
+                                  }
+                                  var name = (aiName ?? '')
+                                      .trim()
+                                      .replaceAll(RegExp(r'["«»\n]'), ' ');
+                                  name = name
+                                      .replaceAll(RegExp(r'\s+'), ' ')
+                                      .trim();
+                                  if (name.length > 40) {
+                                    name = name.substring(0, 40).trim();
+                                  }
+                                  if (name.isEmpty) return;
+                                  // Кэшируем, чтобы не дёргать LLM каждый старт.
                                   try {
-                                    aiName = await AiService()
-                                        .generateMixName(aiMix, hint: 'AI mix');
+                                    final p =
+                                        await SharedPreferences.getInstance();
+                                    Map<String, dynamic> cache = {};
+                                    final raw = p.getString('ai_mix_name_v1');
+                                    if (raw != null && raw.isNotEmpty) {
+                                      final j = jsonDecode(raw);
+                                      if (j is Map) {
+                                        cache = Map<String, dynamic>.from(j);
+                                      }
+                                    }
+                                    cache[mixCacheKey] = {
+                                      'ts':
+                                          DateTime.now().millisecondsSinceEpoch,
+                                      'name': name,
+                                    };
+                                    if (cache.length > 40) {
+                                      final keys = cache.keys.toList();
+                                      for (final k
+                                          in keys.take(cache.length - 40)) {
+                                        cache.remove(k);
+                                      }
+                                    }
+                                    await p.setString(
+                                        'ai_mix_name_v1', jsonEncode(cache));
                                   } catch (_) {}
-                                }
-                                // 4) ни мозга, ни AI — генеративный шаблон,
-                                // чтобы подпись никогда не была пустой.
-                                if ((aiName ?? '').trim().isEmpty) {
-                                  aiName = _templateMixName(aiMix);
-                                }
-                                var name = (aiName ?? '')
-                                    .trim()
-                                    .replaceAll(RegExp(r'["«»\n]'), ' ');
-                                name = name.replaceAll(RegExp(r'\s+'), ' ').trim();
-                                if (name.length > 40) {
-                                  name = name.substring(0, 40).trim();
-                                }
-                                if (name.isEmpty) return;
-                                // Кэшируем, чтобы не дёргать LLM каждый старт.
-                                try {
-                                  final p =
-                                      await SharedPreferences.getInstance();
-                                  Map<String, dynamic> cache = {};
-                                  final raw = p.getString('ai_mix_name_v1');
-                                  if (raw != null && raw.isNotEmpty) {
-                                    final j = jsonDecode(raw);
-                                    if (j is Map) {
-                                      cache = Map<String, dynamic>.from(j);
-                                    }
+                                  if (mounted &&
+                                      _lastRandomKey == key &&
+                                      name.isNotEmpty) {
+                                    setState(() => _cachedAiMixName = name);
                                   }
-                                  cache[mixCacheKey] = {
-                                    'ts': DateTime.now().millisecondsSinceEpoch,
-                                    'name': name,
-                                  };
-                                  if (cache.length > 40) {
-                                    final keys = cache.keys.toList();
-                                    for (final k
-                                        in keys.take(cache.length - 40)) {
-                                      cache.remove(k);
-                                    }
-                                  }
-                                  await p.setString(
-                                      'ai_mix_name_v1', jsonEncode(cache));
-                                } catch (_) {}
-                                if (mounted &&
-                                    _lastRandomKey == key &&
-                                    name.isNotEmpty) {
-                                  setState(() => _cachedAiMixName = name);
-                                }
-                              });
+                                });
+                              }
+                            } else {
+                              _cachedAiMix = const [];
+                              _cachedAiMixName = 'AI Mix';
                             }
-                          } else {
-                            _cachedAiMix = const [];
-                            _cachedAiMixName = 'AI Mix';
+                            _lastRandomKey = key;
+                            // Ежедневный ИИ-микс: раньше generateDailyAutoMix никто не
+                            // вызывал автоматически (только кнопка force:true), поэтому
+                            // «следующий день» никогда не наступал. Пианим фоном —
+                            // внутри self-guard через shouldGenerateDaily (раз в сутки).
+                            _ensureAiDailyMix(filteredSongs);
                           }
-                          _lastRandomKey = key;
-                          // Ежедневный ИИ-микс: раньше generateDailyAutoMix никто не
-                          // вызывал автоматически (только кнопка force:true), поэтому
-                          // «следующий день» никогда не наступал. Пианим фоном —
-                          // внутри self-guard через shouldGenerateDaily (раз в сутки).
-                          _ensureAiDailyMix(filteredSongs);
+                        } else {
+                          _cachedMixes = const {};
+                          _cachedPersonalized = const [];
+                          _cachedMyWave = const [];
+                          _waveGenerating = false;
+                          _cachedAiMix = const [];
+                          _cachedAiMixName = 'AI Mix';
+                          _lastRandomKey = '';
                         }
-                      } else {
-                        _cachedMixes = const {};
-                        _cachedPersonalized = const [];
-                        _cachedMyWave = const [];
-                        _waveGenerating = false;
-                        _cachedAiMix = const [];
-                        _cachedAiMixName = 'AI Mix';
-                        _lastRandomKey = '';
-                      }
 
-                      final mixes = _cachedMixes;
-                      final personalizedFeed = _cachedPersonalized;
-                      final myWaveSongs = _cachedMyWave;
+                        final mixes = _cachedMixes;
+                        final personalizedFeed = _cachedPersonalized;
+                        final myWaveSongs = _cachedMyWave;
 
-                      // Фоновая Yandex-обогащение — троттлим до 1 раза в 60с, иначе каждый build спамит getAlbum (лог Enrich skip)
-                      if (libraryProvider.cachedAllSongs.isNotEmpty &&
-                          DateTime.now().difference(_lastEnrichAt).inSeconds >
-                              60) {
-                        _lastEnrichAt = DateTime.now();
-                        Future.microtask(() {
-                          mlService.enrichMissingGenres(
-                              libraryProvider.cachedAllSongs,
-                              limit: 15);
-                        });
-                      }
+                        // Фоновая Yandex-обогащение — троттлим до 1 раза в 60с, иначе каждый build спамит getAlbum (лог Enrich skip)
+                        if (libraryProvider.cachedAllSongs.isNotEmpty &&
+                            DateTime.now().difference(_lastEnrichAt).inSeconds >
+                                60) {
+                          _lastEnrichAt = DateTime.now();
+                          Future.microtask(() {
+                            mlService.enrichMissingGenres(
+                                libraryProvider.cachedAllSongs,
+                                limit: 15);
+                          });
+                        }
 
-                      return Padding(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Каталог готовых волн KFB (компактная лента).
-                            // В Яндекс-виде капсулы уже внутри hero.
-                            if (!PlayerUiSettingsService()
-                                    .getHomeMyWaveYandex() &&
-                                !PlayerUiSettingsService().getHomeVibeStyle())
-                              const KumaFlowBrainCatalogBlock(compact: true),
-                            // Hero: Моя волна. V1 (KION) и V2 (как на ПК) — независимые
-                            // тумблеры: выключенный KION больше не гасит V2.
-                            if (libraryProvider.randomSongs.isNotEmpty)
-                              ListenableBuilder(
-                                listenable: Listenable.merge([
-                                  PlayerUiSettingsService()
-                                      .homeMyWaveV2Notifier,
-                                  PlayerUiSettingsService()
-                                      .homeShowMyWaveNotifier,
-                                  PlayerUiSettingsService()
-                                      .homeMyWaveYandexNotifier,
-                                  PlayerUiSettingsService()
-                                      .homeVibeStyleNotifier,
-                                ]),
-                                builder: (lctx, __) {
-                                  final ui = PlayerUiSettingsService();
-                                  final v1 = ui.getHomeShowMyWave();
-                                  final v2 = ui.getHomeMyWaveV2();
-                                  final vibe = ui.getHomeVibeStyle();
-                                  final yandexFull =
-                                      ui.getHomeMyWaveYandex() || vibe;
-                                  if (!v1 && !v2 && !vibe) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final subsonicService =
-                                      Provider.of<SubsonicService>(lctx,
-                                          listen: false);
-                                  final displaySongs = myWaveSongs.isNotEmpty
-                                      ? myWaveSongs
-                                      : libraryProvider.randomSongs;
-                                  void playWave() {
-                                    final player = lctx.read<PlayerProvider>();
-                                    final curId = player.currentSong?.id;
-                                    // Волна активна — по имени очереди как на ПК
-                                    // (continue/resume подменяет очередь, трека уже
-                                    // может не быть в hero-списке).
-                                    final isWavePlaying = isWavePlayingNow(
-                                      isPlaying: player.isPlaying,
-                                      currentSongId: curId,
-                                      heroIds: [
-                                        for (final s in displaySongs) s.id
+                        return Padding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: isDesktop ? 0 : 0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Каталог готовых волн KFB (компактная лента).
+                              // В Яндекс-виде капсулы уже внутри hero.
+                              if (!PlayerUiSettingsService()
+                                      .getHomeMyWaveYandex() &&
+                                  !PlayerUiSettingsService().getHomeVibeStyle())
+                                const KumaFlowBrainCatalogBlock(compact: true),
+                              // Hero: Моя волна. V1 (KION) и V2 (как на ПК) — независимые
+                              // тумблеры: выключенный KION больше не гасит V2.
+                              if (libraryProvider.randomSongs.isNotEmpty)
+                                ListenableBuilder(
+                                  listenable: Listenable.merge([
+                                    PlayerUiSettingsService()
+                                        .homeMyWaveV2Notifier,
+                                    PlayerUiSettingsService()
+                                        .homeShowMyWaveNotifier,
+                                    PlayerUiSettingsService()
+                                        .homeMyWaveYandexNotifier,
+                                    PlayerUiSettingsService()
+                                        .homeVibeStyleNotifier,
+                                  ]),
+                                  builder: (lctx, __) {
+                                    final ui = PlayerUiSettingsService();
+                                    final v1 = ui.getHomeShowMyWave();
+                                    final v2 = ui.getHomeMyWaveV2();
+                                    final vibe = ui.getHomeVibeStyle();
+                                    final yandexFull =
+                                        ui.getHomeMyWaveYandex() || vibe;
+                                    if (!v1 && !v2 && !vibe) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final subsonicService =
+                                        Provider.of<SubsonicService>(lctx,
+                                            listen: false);
+                                    final displaySongs = myWaveSongs.isNotEmpty
+                                        ? myWaveSongs
+                                        : libraryProvider.randomSongs;
+                                    void playWave() {
+                                      final player =
+                                          lctx.read<PlayerProvider>();
+                                      final curId = player.currentSong?.id;
+                                      // Волна активна — по имени очереди как на ПК
+                                      // (continue/resume подменяет очередь, трека уже
+                                      // может не быть в hero-списке).
+                                      final isWavePlaying = isWavePlayingNow(
+                                        isPlaying: player.isPlaying,
+                                        currentSongId: curId,
+                                        heroIds: [
+                                          for (final s in displaySongs) s.id
+                                        ],
+                                        queueName: player.currentQueueName,
+                                      );
+                                      if (isWavePlaying) {
+                                        player.pause();
+                                        return;
+                                      }
+                                      if (player.currentSong != null &&
+                                          displaySongs
+                                              .any((s) => s.id == curId)) {
+                                        player.togglePlayPause();
+                                        return;
+                                      }
+                                      // Обычная волна гасит сид и активную карточку каталога.
+                                      try {
+                                        lctx
+                                            .read<KumaFlowBrainBridge>()
+                                            .clearActiveCatalogCard();
+                                      } catch (_) {}
+                                      clearWaveSeed();
+                                      saveWaveContext(
+                                          displaySongs
+                                              .map((s) => s.id)
+                                              .toList(),
+                                          '',
+                                          'local');
+                                      final randomIndex =
+                                          (displaySongs.length > 1)
+                                              ? (DateTime.now()
+                                                      .millisecondsSinceEpoch %
+                                                  displaySongs.length)
+                                              : 0;
+                                      player.playSong(displaySongs[randomIndex],
+                                          playlist: displaySongs,
+                                          startIndex: randomIndex,
+                                          playlistName: 'Моя волна',
+                                          isWave: true);
+                                    }
+
+                                    void shuffleWave() {
+                                      final songs =
+                                          List<Song>.from(displaySongs)
+                                            ..shuffle();
+                                      try {
+                                        lctx
+                                            .read<KumaFlowBrainBridge>()
+                                            .clearActiveCatalogCard();
+                                      } catch (_) {}
+                                      clearWaveSeed();
+                                      saveWaveContext(
+                                          songs.map((s) => s.id).toList(),
+                                          '',
+                                          'local');
+                                      lctx.read<PlayerProvider>().playSong(
+                                          songs.first,
+                                          playlist: songs,
+                                          playlistName: 'Моя волна',
+                                          isWave: true);
+                                    }
+
+                                    String? coverFor(List<Song> songs) =>
+                                        songs.isNotEmpty
+                                            ? subsonicService.getCoverArtUrl(
+                                                songs.first.coverArt ?? '',
+                                                size: 600,
+                                              )
+                                            : null;
+
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        // Полноэкранный hero (Яндекс-стиль / V_K Vibe)
+                                        // стартует вплотную под шапкой — без пустого скролла.
+                                        if (!yandexFull)
+                                          const SizedBox(height: 16),
+                                        // Заголовок секции — только у V1 (у V2 как на ПК
+                                        // его нет: приветствие отдельно, hero самодостаточен).
+                                        if (v1 && !yandexFull)
+                                          _SectionTitle(
+                                            title: 'Моя волна',
+                                            subtitle: 'Персональный микс',
+                                            icon: Icons.waves_rounded,
+                                            hPad: hPad,
+                                            trailing: IconButton(
+                                              icon: const Icon(
+                                                  Icons.refresh_rounded,
+                                                  size: 20),
+                                              tooltip: 'Обновить волну',
+                                              onPressed: _refreshMyWave,
+                                            ),
+                                          ),
+                                        if (yandexFull)
+                                          KumaYandexWaveHero(
+                                            songs: displaySongs,
+                                            isGenerating: _waveGenerating,
+                                            viewportHeight: heroViewportH,
+                                            vibeLayout: vibe,
+                                            onPlay: playWave,
+                                            onShuffle: shuffleWave,
+                                            onCustomize: () =>
+                                                _showMyWaveCustomize(
+                                                    lctx, displaySongs),
+                                          )
+                                        else if (v2)
+                                          Consumer<PlayerProvider>(
+                                            builder: (pctx, player, __) {
+                                              final cur = player.currentSong;
+                                              return KumaHeroV2(
+                                                songs: displaySongs,
+                                                filtersVersion:
+                                                    _waveFiltersVersion,
+                                                coverUrl:
+                                                    coverFor(displaySongs),
+                                                isGenerating: _waveGenerating,
+                                                currentCoverArt: cur?.coverArt,
+                                                currentGenre: cur?.genre,
+                                                onPlay: playWave,
+                                                onShuffle: shuffleWave,
+                                                onCustomize: () =>
+                                                    _showMyWaveCustomize(
+                                                        lctx, displaySongs),
+                                              );
+                                            },
+                                          )
+                                        else
+                                          KumaFlowMyWaveHero(
+                                            songs: displaySongs,
+                                            filtersVersion: _waveFiltersVersion,
+                                            coverUrl: coverFor(displaySongs),
+                                            isGenerating: _waveGenerating,
+                                            onPlay: playWave,
+                                            onShuffle: shuffleWave,
+                                            onCustomize: () =>
+                                                _showMyWaveCustomize(
+                                                    lctx, displaySongs),
+                                          ),
                                       ],
-                                      queueName: player.currentQueueName,
                                     );
-                                    if (isWavePlaying) {
-                                      player.pause();
-                                      return;
-                                    }
-                                    if (player.currentSong != null &&
-                                        displaySongs
-                                            .any((s) => s.id == curId)) {
-                                      player.togglePlayPause();
-                                      return;
-                                    }
-                                    // Обычная волна гасит сид и активную карточку каталога.
-                                    try {
-                                      lctx
-                                          .read<KumaFlowBrainBridge>()
-                                          .clearActiveCatalogCard();
-                                    } catch (_) {}
-                                    clearWaveSeed();
-                                    saveWaveContext(
-                                        displaySongs.map((s) => s.id).toList(),
-                                        '',
-                                        'local');
-                                    final randomIndex =
-                                        (displaySongs.length > 1)
-                                            ? (DateTime.now()
-                                                    .millisecondsSinceEpoch %
-                                                displaySongs.length)
-                                            : 0;
-                                    player.playSong(displaySongs[randomIndex],
-                                        playlist: displaySongs,
-                                        startIndex: randomIndex,
-                                        playlistName: 'Моя волна',
-                                        isWave: true);
-                                  }
-
-                                  void shuffleWave() {
-                                    final songs = List<Song>.from(displaySongs)
-                                      ..shuffle();
-                                    try {
-                                      lctx
-                                          .read<KumaFlowBrainBridge>()
-                                          .clearActiveCatalogCard();
-                                    } catch (_) {}
-                                    clearWaveSeed();
-                                    saveWaveContext(
-                                        songs.map((s) => s.id).toList(),
-                                        '',
-                                        'local');
-                                    lctx.read<PlayerProvider>().playSong(
-                                        songs.first,
-                                        playlist: songs,
-                                        playlistName: 'Моя волна',
-                                        isWave: true);
-                                  }
-
-                                  String? coverFor(List<Song> songs) =>
-                                      songs.isNotEmpty
-                                          ? subsonicService.getCoverArtUrl(
-                                              songs.first.coverArt ?? '',
-                                              size: 600,
-                                            )
-                                          : null;
-
-                                  return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      // Полноэкранный hero (Яндекс-стиль / V_K Vibe)
-                                      // стартует вплотную под шапкой — без пустого скролла.
-                                      if (!yandexFull)
-                                        const SizedBox(height: 16),
-                                      // Заголовок секции — только у V1 (у V2 как на ПК
-                                      // его нет: приветствие отдельно, hero самодостаточен).
-                                      if (v1 && !yandexFull)
-                                        _SectionTitle(
-                                          title: 'Моя волна',
-                                          subtitle: 'Персональный микс',
-                                          icon: Icons.waves_rounded,
-                                          hPad: hPad,
-                                          trailing: IconButton(
-                                            icon: const Icon(
-                                                Icons.refresh_rounded,
-                                                size: 20),
-                                            tooltip: 'Обновить волну',
-                                            onPressed: _refreshMyWave,
+                                  },
+                                ),
+                              // AI Mix carousel — теперь независим от Моя волна
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowAiMix() &&
+                                  _cachedAiMix.isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                _SectionTitle(
+                                  title: _cachedAiMixName,
+                                  subtitle: 'ИИ подборка',
+                                  icon: Icons.auto_awesome_rounded,
+                                  hPad: hPad,
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  height: 160,
+                                  child: ListView.separated(
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: hPad),
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: _cachedAiMix.length,
+                                    separatorBuilder: (_, __) =>
+                                        const SizedBox(width: 12),
+                                    itemBuilder: (ctx, i) {
+                                      final song = _cachedAiMix[i];
+                                      final subsonic =
+                                          Provider.of<SubsonicService>(ctx,
+                                              listen: false);
+                                      final cover = subsonic.getCoverArtUrl(
+                                          song.coverArt ?? '',
+                                          size: 300);
+                                      return GestureDetector(
+                                        onTap: () => ctx
+                                            .read<PlayerProvider>()
+                                            .playSong(song,
+                                                playlist: _cachedAiMix,
+                                                startIndex: i),
+                                        child: SizedBox(
+                                          width: 120,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                                child: cover.isNotEmpty
+                                                    ? CachedNetworkImage(
+                                                        imageUrl: cover,
+                                                        width: 120,
+                                                        height: 120,
+                                                        fit: BoxFit.cover,
+                                                        errorWidget: (_, __,
+                                                                ___) =>
+                                                            Container(
+                                                                width: 120,
+                                                                height: 120,
+                                                                color: Colors
+                                                                    .grey[800],
+                                                                child: const Icon(
+                                                                    Icons
+                                                                        .music_note,
+                                                                    color: Colors
+                                                                        .white54)))
+                                                    : Container(
+                                                        width: 120,
+                                                        height: 120,
+                                                        color: Colors.grey[800],
+                                                        child: const Icon(
+                                                            Icons.music_note,
+                                                            color: Colors
+                                                                .white54)),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(song.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600)),
+                                              Text(song.artist ?? '',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: Colors.grey[600])),
+                                            ],
                                           ),
                                         ),
-                                      if (yandexFull)
-                                        KumaYandexWaveHero(
-                                          songs: displaySongs,
-                                          isGenerating: _waveGenerating,
-                                          viewportHeight: heroViewportH,
-                                          vibeLayout: vibe,
-                                          onPlay: playWave,
-                                          onShuffle: shuffleWave,
-                                          onCustomize: () =>
-                                              _showMyWaveCustomize(
-                                                  lctx, displaySongs),
-                                        )
-                                      else if (v2)
-                                        Consumer<PlayerProvider>(
-                                          builder: (pctx, player, __) {
-                                            final cur = player.currentSong;
-                                            return KumaHeroV2(
-                                              songs: displaySongs,
-                                              filtersVersion:
-                                                  _waveFiltersVersion,
-                                              coverUrl: coverFor(displaySongs),
-                                              isGenerating: _waveGenerating,
-                                              currentCoverArt: cur?.coverArt,
-                                              currentGenre: cur?.genre,
-                                              onPlay: playWave,
-                                              onShuffle: shuffleWave,
-                                              onCustomize: () =>
-                                                  _showMyWaveCustomize(
-                                                      lctx, displaySongs),
-                                            );
-                                          },
-                                        )
-                                      else
-                                        KumaFlowMyWaveHero(
-                                          songs: displaySongs,
-                                          filtersVersion: _waveFiltersVersion,
-                                          coverUrl: coverFor(displaySongs),
-                                          isGenerating: _waveGenerating,
-                                          onPlay: playWave,
-                                          onShuffle: shuffleWave,
-                                          onCustomize: () =>
-                                              _showMyWaveCustomize(
-                                                  lctx, displaySongs),
-                                        ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            // AI Mix carousel — теперь независим от Моя волна
-                            if (PlayerUiSettingsService().getHomeShowAiMix() &&
-                                _cachedAiMix.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              _SectionTitle(
-                                title: _cachedAiMixName,
-                                subtitle: 'ИИ подборка',
-                                icon: Icons.auto_awesome_rounded,
-                                hPad: hPad,
-                              ),
-                              const SizedBox(height: 8),
-                              SizedBox(
-                                height: 160,
-                                child: ListView.separated(
-                                  padding:
-                                      EdgeInsets.symmetric(horizontal: hPad),
-                                  scrollDirection: Axis.horizontal,
-                                  itemCount: _cachedAiMix.length,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(width: 12),
-                                  itemBuilder: (ctx, i) {
-                                    final song = _cachedAiMix[i];
-                                    final subsonic =
-                                        Provider.of<SubsonicService>(ctx,
-                                            listen: false);
-                                    final cover = subsonic.getCoverArtUrl(
-                                        song.coverArt ?? '',
-                                        size: 300);
-                                    return GestureDetector(
-                                      onTap: () => ctx
-                                          .read<PlayerProvider>()
-                                          .playSong(song,
-                                              playlist: _cachedAiMix,
-                                              startIndex: i),
-                                      child: SizedBox(
-                                        width: 120,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              child: cover.isNotEmpty
-                                                  ? CachedNetworkImage(
-                                                      imageUrl: cover,
-                                                      width: 120,
-                                                      height: 120,
-                                                      fit: BoxFit.cover,
-                                                      errorWidget: (_, __,
-                                                              ___) =>
-                                                          Container(
-                                                              width: 120,
-                                                              height: 120,
-                                                              color: Colors
-                                                                  .grey[800],
-                                                              child: const Icon(
-                                                                  Icons
-                                                                      .music_note,
-                                                                  color: Colors
-                                                                      .white54)))
-                                                  : Container(
-                                                      width: 120,
-                                                      height: 120,
-                                                      color: Colors.grey[800],
-                                                      child: const Icon(
-                                                          Icons.music_note,
-                                                          color:
-                                                              Colors.white54)),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(song.title,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight:
-                                                        FontWeight.w600)),
-                                            Text(song.artist ?? '',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: Colors.grey[600])),
-                                          ],
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+
+                              // Yandex My Wave section — только при включённой интеграции.
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowYandex() &&
+                                  yandexProvider.isEnabled) ...[
+                                const SizedBox(height: 16),
+                                YandexMyWaveSection(
+                                  hPad: hPad,
+                                  isDesktop: isDesktop,
+                                ),
+                              ],
+
+                              // Genre carousel — независим от Моя волна
+                              if (PlayerUiSettingsService()
+                                  .getHomeShowGenre()) ...[
+                                const SizedBox(height: 24),
+                                GenreCarousel(
+                                  hPad: hPad,
+                                  isDesktop: isDesktop,
+                                  onGenreTap: (genreId, genreName, color) {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) =>
+                                            GenrePlaylistScreen(
+                                          genreId: genreId,
+                                          genreName: genreName,
+                                          genreColor: color,
                                         ),
                                       ),
                                     );
                                   },
                                 ),
-                              ),
-                            ],
+                              ],
 
-                            // Yandex My Wave section — только при включённой интеграции.
-                            if (PlayerUiSettingsService().getHomeShowYandex() &&
-                                yandexProvider.isEnabled) ...[
-                              const SizedBox(height: 16),
-                              YandexMyWaveSection(
-                                hPad: hPad,
-                                isDesktop: isDesktop,
-                              ),
-                            ],
-
-                            // Genre carousel — независим от Моя волна
-                            if (PlayerUiSettingsService()
-                                .getHomeShowGenre()) ...[
-                              const SizedBox(height: 24),
-                              GenreCarousel(
-                                hPad: hPad,
-                                isDesktop: isDesktop,
-                                onGenreTap: (genreId, genreName, color) {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => GenrePlaylistScreen(
-                                        genreId: genreId,
-                                        genreName: genreName,
-                                        genreColor: color,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-
-                            // Continue Listening — Books (outside MyWave)
-                            ValueListenableBuilder<bool>(
-                              valueListenable:
-                                  AudiobookshelfService().enabledNotifier,
-                              builder: (ctx, absEnabled, __) {
-                                if (!absEnabled ||
-                                    !AudiobookshelfService().isConfigured)
-                                  return const SizedBox.shrink();
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const SizedBox(height: 16),
-                                    _SectionTitle(
-                                      title: 'Продолжить слушать',
-                                      subtitle: 'Книги',
-                                      icon: Icons.menu_book_rounded,
-                                      hPad: hPad,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    SizedBox(
-                                      height: 170,
-                                      child: FutureBuilder<
-                                          List<Map<String, dynamic>>>(
-                                        future: _getBooksFuture(),
-                                        builder: (ctx, snap) {
-                                          if (snap.connectionState ==
-                                              ConnectionState.waiting) {
-                                            return const Center(
-                                                child:
-                                                    CircularProgressIndicator());
-                                          }
-                                          final books = snap.data ?? [];
-                                          if (books.isEmpty) {
-                                            return const Center(
-                                                child: Text(
-                                                    'Нет книг в прогрессе',
-                                                    style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: Colors.grey)));
-                                          }
-                                          return ListView.separated(
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal: hPad),
-                                            scrollDirection: Axis.horizontal,
-                                            itemCount: books.length,
-                                            separatorBuilder: (_, __) =>
-                                                const SizedBox(width: 12),
-                                            itemBuilder: (c, i) {
-                                              final b = books[i];
-                                              final id = b['id'] as String? ??
-                                                  b['libraryItemId']
-                                                      as String? ??
-                                                  '';
-                                              final media = b['media'] ??
-                                                  b['libraryItem']?['media'];
-                                              final title = media?['metadata']
-                                                      ?['title'] ??
-                                                  b['media']?['metadata']
-                                                      ?['title'] ??
-                                                  b['title'] ??
-                                                  'Unknown';
-                                              final author = media?['metadata']
-                                                      ?['authorName'] ??
-                                                  b['media']?['metadata']
-                                                      ?['authorName'] ??
-                                                  '';
-                                              final cover =
-                                                  AudiobookshelfService()
-                                                      .getCoverUrl(id,
-                                                          width: 200);
-                                              final headers =
-                                                  AudiobookshelfService()
-                                                      .authHeaders;
-                                              // Robust progress extraction
-                                              double progRaw = 0;
-                                              bool isFinishedRaw = false;
-                                              double curTime = 0;
-                                              double durForCur = 0;
-                                              try {
-                                                durForCur =
-                                                    (media?['duration'] as num?)
-                                                            ?.toDouble() ??
-                                                        (b['media']?['duration']
-                                                                as num?)
-                                                            ?.toDouble() ??
-                                                        0;
-                                                final embedded = b[
-                                                        'userMediaProgress']
-                                                    as Map<String, dynamic>?;
-                                                if (embedded != null) {
-                                                  progRaw =
-                                                      (embedded['progress']
+                              // Continue Listening — Books (outside MyWave)
+                              // Локальный ABS ИЛИ интеграция на мозге: виджет
+                              // появляется сам, настройки трогать не нужно.
+                              ValueListenableBuilder<bool>(
+                                valueListenable: PlayerUiSettingsService()
+                                    .homeShowBooksNotifier,
+                                builder: (ctx, showBooks, ___) {
+                                  if (!showBooks) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return ValueListenableBuilder<bool>(
+                                    valueListenable: AudiobookshelfService()
+                                        .availableNotifier,
+                                    builder: (ctx, absAvailable, __) {
+                                      if (!absAvailable) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const SizedBox(height: 16),
+                                          _SectionTitle(
+                                            title: 'Продолжить слушать',
+                                            subtitle: 'Книги',
+                                            icon: Icons.menu_book_rounded,
+                                            hPad: hPad,
+                                          ),
+                                          const SizedBox(height: 8),
+                                          SizedBox(
+                                            height: 170,
+                                            child: FutureBuilder<
+                                                List<Map<String, dynamic>>>(
+                                              future: _getBooksFuture(),
+                                              builder: (ctx, snap) {
+                                                if (snap.connectionState ==
+                                                    ConnectionState.waiting) {
+                                                  return const Center(
+                                                      child:
+                                                          CircularProgressIndicator());
+                                                }
+                                                final books = snap.data ?? [];
+                                                if (books.isEmpty) {
+                                                  return const Center(
+                                                      child: Text(
+                                                          'Нет книг в прогрессе',
+                                                          style: TextStyle(
+                                                              fontSize: 12,
+                                                              color: Colors
+                                                                  .grey)));
+                                                }
+                                                return ListView.separated(
+                                                  padding: EdgeInsets.symmetric(
+                                                      horizontal: hPad),
+                                                  scrollDirection:
+                                                      Axis.horizontal,
+                                                  itemCount: books.length,
+                                                  separatorBuilder: (_, __) =>
+                                                      const SizedBox(width: 12),
+                                                  itemBuilder: (c, i) {
+                                                    final b = books[i];
+                                                    final id =
+                                                        b['id'] as String? ??
+                                                            b['libraryItemId']
+                                                                as String? ??
+                                                            '';
+                                                    final media = b['media'] ??
+                                                        b['libraryItem']
+                                                            ?['media'];
+                                                    final title = media?[
+                                                                'metadata']
+                                                            ?['title'] ??
+                                                        b['media']?['metadata']
+                                                            ?['title'] ??
+                                                        b['title'] ??
+                                                        'Unknown';
+                                                    final author = media?[
+                                                                'metadata']
+                                                            ?['authorName'] ??
+                                                        b['media']?['metadata']
+                                                            ?['authorName'] ??
+                                                        '';
+                                                    final cover =
+                                                        AudiobookshelfService()
+                                                            .getCoverUrl(id,
+                                                                width: 200);
+                                                    final headers =
+                                                        AudiobookshelfService()
+                                                            .authHeaders;
+                                                    // Robust progress extraction
+                                                    double progRaw = 0;
+                                                    bool isFinishedRaw = false;
+                                                    double curTime = 0;
+                                                    double durForCur = 0;
+                                                    try {
+                                                      durForCur = (media?[
+                                                                      'duration']
+                                                                  as num?)
+                                                              ?.toDouble() ??
+                                                          (b['media']?[
+                                                                      'duration']
                                                                   as num?)
                                                               ?.toDouble() ??
                                                           0;
-                                                  isFinishedRaw =
-                                                      embedded['isFinished']
-                                                              as bool? ??
-                                                          false;
-                                                  curTime =
-                                                      (embedded['currentTime']
-                                                                  as num?)
-                                                              ?.toDouble() ??
-                                                          0;
-                                                  if (durForCur > 0 &&
-                                                      progRaw == 0 &&
-                                                      curTime > 0)
-                                                    progRaw =
-                                                        (curTime / durForCur)
-                                                            .clamp(0, 1)
-                                                            .toDouble();
-                                                  if (curTime == 0 &&
-                                                      progRaw > 0 &&
-                                                      durForCur > 0)
-                                                    curTime =
-                                                        progRaw * durForCur;
-                                                  if (curTime == 0 &&
-                                                      progRaw == 0) {
-                                                    // Try alternative currentTime location
-                                                    curTime =
-                                                        (b['progress'] as num?)
+                                                      final embedded =
+                                                          b['userMediaProgress']
+                                                              as Map<String,
+                                                                  dynamic>?;
+                                                      if (embedded != null) {
+                                                        progRaw = (embedded[
+                                                                        'progress']
+                                                                    as num?)
                                                                 ?.toDouble() ??
                                                             0;
-                                                    if (curTime > 0 &&
-                                                        curTime <= 1 &&
-                                                        durForCur > 0) {
-                                                      progRaw = curTime;
-                                                      curTime =
-                                                          progRaw * durForCur;
-                                                    }
-                                                  }
-                                                }
-                                                if (progRaw == 0) {
-                                                  progRaw =
-                                                      (b['progress'] as num?)
-                                                              ?.toDouble() ??
-                                                          0;
-                                                  if (progRaw > 0 &&
-                                                      curTime == 0 &&
-                                                      durForCur > 0)
-                                                    curTime =
-                                                        progRaw * durForCur;
-                                                }
-                                              } catch (_) {}
-                                              final isFinished =
-                                                  isFinishedRaw ||
-                                                      progRaw >= 0.99;
-                                              final prog = progRaw
-                                                  .clamp(0, 1)
-                                                  .toDouble();
-                                              return SizedBox(
-                                                width: 130,
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Stack(
-                                                      children: [
-                                                        GestureDetector(
-                                                          onTap: () => Navigator.push(
-                                                              c,
-                                                              MaterialPageRoute(
-                                                                  builder: (_) =>
-                                                                      AudiobookDetailScreen(
-                                                                          itemId:
-                                                                              id,
-                                                                          initialData:
-                                                                              b))),
-                                                          child: ClipRRect(
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        12),
-                                                            child: cover.isNotEmpty
-                                                                ? CachedNetworkImage(
-                                                                    imageUrl:
-                                                                        cover,
-                                                                    httpHeaders:
-                                                                        headers,
-                                                                    width: 130,
-                                                                    height: 110,
-                                                                    fit: BoxFit
-                                                                        .cover,
-                                                                    errorWidget: (_, __, ___) => Container(
-                                                                        width:
-                                                                            130,
-                                                                        height:
-                                                                            110,
-                                                                        color: Colors.grey[
-                                                                            800],
-                                                                        child: const Icon(Icons.menu_book,
-                                                                            color: Colors
-                                                                                .white54)))
-                                                                : Container(
-                                                                    width: 130,
-                                                                    height: 110,
-                                                                    color: Colors
-                                                                            .grey[
-                                                                        800],
-                                                                    child: const Icon(
-                                                                        Icons.menu_book,
-                                                                        color: Colors.white54)),
-                                                          ),
-                                                        ),
-                                                        Positioned(
-                                                          bottom: 6,
-                                                          right: 6,
-                                                          child: Material(
-                                                            color: Theme.of(c)
-                                                                .colorScheme
-                                                                .primary,
-                                                            elevation: 4,
-                                                            shape:
-                                                                const CircleBorder(),
-                                                            child: InkWell(
-                                                              customBorder:
-                                                                  const CircleBorder(),
-                                                              onTap: () async {
-                                                                final messenger =
-                                                                    ScaffoldMessenger
-                                                                        .of(c);
-                                                                try {
-                                                                  // Use curTime if >5 sec, else try to derive from progress
-                                                                  double st =
-                                                                      curTime;
-                                                                  if (st == 0 &&
-                                                                      prog >
-                                                                          0 &&
-                                                                      durForCur >
-                                                                          0)
-                                                                    st = prog *
-                                                                        durForCur;
-                                                                  // If still 0 and book has progress, pass null to let helper fetch fresh progress
-                                                                  final double?
-                                                                      toPass =
-                                                                      st > 5
-                                                                          ? st
-                                                                          : null;
-                                                                  if (toPass !=
-                                                                      null) {
-                                                                    await AudiobookHelper.playBook(
-                                                                        c,
-                                                                        id,
-                                                                        b,
-                                                                        startTime:
-                                                                            toPass);
-                                                                  } else {
-                                                                    await AudiobookHelper
-                                                                        .playBook(
-                                                                            c,
-                                                                            id,
-                                                                            b);
-                                                                  }
-                                                                } catch (e) {
-                                                                  messenger.showSnackBar(
-                                                                      SnackBar(
-                                                                          content:
-                                                                              Text('Ошибка: $e')));
-                                                                }
-                                                              },
-                                                              child: const Padding(
-                                                                  padding:
-                                                                      EdgeInsets
-                                                                          .all(
-                                                                              10),
-                                                                  child: Icon(
-                                                                      Icons
-                                                                          .play_arrow_rounded,
-                                                                      size: 28,
-                                                                      color: Colors
-                                                                          .white)),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        Positioned(
-                                                          top: 4,
-                                                          right: 4,
-                                                          child:
-                                                              PopupMenuButton<
-                                                                  String>(
-                                                            padding:
-                                                                EdgeInsets.zero,
-                                                            icon: Container(
-                                                                padding:
-                                                                    const EdgeInsets
-                                                                        .all(4),
-                                                                decoration: BoxDecoration(
-                                                                    color: Colors
-                                                                        .black54,
-                                                                    borderRadius:
-                                                                        BorderRadius.circular(
-                                                                            8)),
-                                                                child: const Icon(
-                                                                    Icons
-                                                                        .more_horiz,
-                                                                    size: 12,
-                                                                    color: Colors
-                                                                        .white)),
-                                                            onSelected:
-                                                                (v) async {
-                                                              if (v == 'detail')
-                                                                Navigator.push(
+                                                        isFinishedRaw =
+                                                            embedded['isFinished']
+                                                                    as bool? ??
+                                                                false;
+                                                        curTime = (embedded[
+                                                                        'currentTime']
+                                                                    as num?)
+                                                                ?.toDouble() ??
+                                                            0;
+                                                        if (durForCur > 0 &&
+                                                            progRaw == 0 &&
+                                                            curTime > 0)
+                                                          progRaw = (curTime /
+                                                                  durForCur)
+                                                              .clamp(0, 1)
+                                                              .toDouble();
+                                                        if (curTime == 0 &&
+                                                            progRaw > 0 &&
+                                                            durForCur > 0)
+                                                          curTime = progRaw *
+                                                              durForCur;
+                                                        if (curTime == 0 &&
+                                                            progRaw == 0) {
+                                                          // Try alternative currentTime location
+                                                          curTime = (b['progress']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              0;
+                                                          if (curTime > 0 &&
+                                                              curTime <= 1 &&
+                                                              durForCur > 0) {
+                                                            progRaw = curTime;
+                                                            curTime = progRaw *
+                                                                durForCur;
+                                                          }
+                                                        }
+                                                      }
+                                                      if (progRaw == 0) {
+                                                        progRaw = (b['progress']
+                                                                    as num?)
+                                                                ?.toDouble() ??
+                                                            0;
+                                                        if (progRaw > 0 &&
+                                                            curTime == 0 &&
+                                                            durForCur > 0)
+                                                          curTime = progRaw *
+                                                              durForCur;
+                                                      }
+                                                    } catch (_) {}
+                                                    final isFinished =
+                                                        isFinishedRaw ||
+                                                            progRaw >= 0.99;
+                                                    final prog = progRaw
+                                                        .clamp(0, 1)
+                                                        .toDouble();
+                                                    return SizedBox(
+                                                      width: 130,
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Stack(
+                                                            children: [
+                                                              GestureDetector(
+                                                                onTap: () => Navigator.push(
                                                                     c,
                                                                     MaterialPageRoute(
                                                                         builder: (_) => AudiobookDetailScreen(
                                                                             itemId:
                                                                                 id,
                                                                             initialData:
-                                                                                b)));
-                                                              if (v ==
-                                                                  'download') {
-                                                                final svc =
-                                                                    AudiobookshelfService();
-                                                                final detail =
-                                                                    await svc.fetchBookDetail(
-                                                                            id) ??
-                                                                        b;
-                                                                final files = svc
-                                                                    .getAudioFiles(
-                                                                        detail);
-                                                                final off =
-                                                                    OfflineService();
-                                                                await off
-                                                                    .init();
-                                                                await off.downloadBook(
-                                                                    itemId: id,
-                                                                    audioFiles:
-                                                                        files,
-                                                                    baseUrl: svc
-                                                                        .getUrl(),
-                                                                    token: svc
-                                                                        .getToken());
-                                                                if (c.mounted)
-                                                                  ScaffoldMessenger
+                                                                                b))),
+                                                                child:
+                                                                    ClipRRect(
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              12),
+                                                                  child: cover
+                                                                          .isNotEmpty
+                                                                      ? CachedNetworkImage(
+                                                                          imageUrl:
+                                                                              cover,
+                                                                          httpHeaders:
+                                                                              headers,
+                                                                          width:
+                                                                              130,
+                                                                          height:
+                                                                              110,
+                                                                          fit: BoxFit
+                                                                              .cover,
+                                                                          errorWidget: (_, __, ___) => Container(
+                                                                              width:
+                                                                                  130,
+                                                                              height:
+                                                                                  110,
+                                                                              color: Colors.grey[
+                                                                                  800],
+                                                                              child: const Icon(Icons.menu_book,
+                                                                                  color: Colors
+                                                                                      .white54)))
+                                                                      : Container(
+                                                                          width:
+                                                                              130,
+                                                                          height:
+                                                                              110,
+                                                                          color:
+                                                                              Colors.grey[800],
+                                                                          child: const Icon(Icons.menu_book, color: Colors.white54)),
+                                                                ),
+                                                              ),
+                                                              Positioned(
+                                                                bottom: 6,
+                                                                right: 6,
+                                                                child: Material(
+                                                                  color: Theme
                                                                           .of(c)
-                                                                      .showSnackBar(const SnackBar(
-                                                                          content:
-                                                                              Text('Книга скачана')));
-                                                              }
-                                                              if (v ==
-                                                                  'delete') {
-                                                                final off =
-                                                                    OfflineService();
-                                                                await off
-                                                                    .init();
-                                                                await off
-                                                                    .deleteBook(
-                                                                        id);
-                                                                if (c.mounted)
-                                                                  ScaffoldMessenger
-                                                                          .of(c)
-                                                                      .showSnackBar(const SnackBar(
-                                                                          content:
-                                                                              Text('Кэш удалён')));
-                                                              }
-                                                            },
-                                                            itemBuilder: (_) =>
-                                                                const [
-                                                              PopupMenuItem(
-                                                                  value:
-                                                                      'detail',
-                                                                  child: Text(
-                                                                      'Подробнее')),
-                                                              PopupMenuItem(
-                                                                  value:
-                                                                      'download',
-                                                                  child: Text(
-                                                                      'Скачать')),
-                                                              PopupMenuItem(
-                                                                  value:
-                                                                      'delete',
-                                                                  child: Text(
-                                                                      'Удалить кэш')),
+                                                                      .colorScheme
+                                                                      .primary,
+                                                                  elevation: 4,
+                                                                  shape:
+                                                                      const CircleBorder(),
+                                                                  child:
+                                                                      InkWell(
+                                                                    customBorder:
+                                                                        const CircleBorder(),
+                                                                    onTap:
+                                                                        () async {
+                                                                      final messenger =
+                                                                          ScaffoldMessenger.of(
+                                                                              c);
+                                                                      try {
+                                                                        // Use curTime if >5 sec, else try to derive from progress
+                                                                        double
+                                                                            st =
+                                                                            curTime;
+                                                                        if (st == 0 &&
+                                                                            prog >
+                                                                                0 &&
+                                                                            durForCur >
+                                                                                0)
+                                                                          st = prog *
+                                                                              durForCur;
+                                                                        // If still 0 and book has progress, pass null to let helper fetch fresh progress
+                                                                        final double?
+                                                                            toPass =
+                                                                            st > 5
+                                                                                ? st
+                                                                                : null;
+                                                                        if (toPass !=
+                                                                            null) {
+                                                                          await AudiobookHelper.playBook(
+                                                                              c,
+                                                                              id,
+                                                                              b,
+                                                                              startTime: toPass);
+                                                                        } else {
+                                                                          await AudiobookHelper.playBook(
+                                                                              c,
+                                                                              id,
+                                                                              b);
+                                                                        }
+                                                                      } catch (e) {
+                                                                        messenger.showSnackBar(SnackBar(
+                                                                            content:
+                                                                                Text('Ошибка: $e')));
+                                                                      }
+                                                                    },
+                                                                    child: const Padding(
+                                                                        padding:
+                                                                            EdgeInsets.all(
+                                                                                10),
+                                                                        child: Icon(
+                                                                            Icons
+                                                                                .play_arrow_rounded,
+                                                                            size:
+                                                                                28,
+                                                                            color:
+                                                                                Colors.white)),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              Positioned(
+                                                                top: 4,
+                                                                right: 4,
+                                                                child:
+                                                                    PopupMenuButton<
+                                                                        String>(
+                                                                  padding:
+                                                                      EdgeInsets
+                                                                          .zero,
+                                                                  icon: Container(
+                                                                      padding:
+                                                                          const EdgeInsets
+                                                                              .all(
+                                                                              4),
+                                                                      decoration: BoxDecoration(
+                                                                          color: Colors
+                                                                              .black54,
+                                                                          borderRadius: BorderRadius.circular(
+                                                                              8)),
+                                                                      child: const Icon(
+                                                                          Icons
+                                                                              .more_horiz,
+                                                                          size:
+                                                                              12,
+                                                                          color:
+                                                                              Colors.white)),
+                                                                  onSelected:
+                                                                      (v) async {
+                                                                    if (v ==
+                                                                        'detail')
+                                                                      Navigator.push(
+                                                                          c,
+                                                                          MaterialPageRoute(
+                                                                              builder: (_) => AudiobookDetailScreen(itemId: id, initialData: b)));
+                                                                    if (v ==
+                                                                        'download') {
+                                                                      final svc =
+                                                                          AudiobookshelfService();
+                                                                      final detail =
+                                                                          await svc.fetchBookDetail(id) ??
+                                                                              b;
+                                                                      final files =
+                                                                          svc.getAudioFiles(
+                                                                              detail);
+                                                                      final off =
+                                                                          OfflineService();
+                                                                      await off
+                                                                          .init();
+                                                                      final useBrain =
+                                                                          svc.isBrainMode;
+                                                                      await off.downloadBook(
+                                                                          itemId:
+                                                                              id,
+                                                                          audioFiles:
+                                                                              files,
+                                                                          baseUrl: useBrain
+                                                                              ? ''
+                                                                              : svc
+                                                                                  .getUrl(),
+                                                                          token: useBrain
+                                                                              ? ''
+                                                                              : svc
+                                                                                  .getToken(),
+                                                                          urlBuilder: useBrain
+                                                                              ? (iid, fid) => svc.getFileDownloadUrl(iid, fid)
+                                                                              : null);
+                                                                      if (c
+                                                                          .mounted)
+                                                                        ScaffoldMessenger.of(c).showSnackBar(const SnackBar(
+                                                                            content:
+                                                                                Text('Книга скачана')));
+                                                                    }
+                                                                    if (v ==
+                                                                        'delete') {
+                                                                      final off =
+                                                                          OfflineService();
+                                                                      await off
+                                                                          .init();
+                                                                      await off
+                                                                          .deleteBook(
+                                                                              id);
+                                                                      if (c
+                                                                          .mounted)
+                                                                        ScaffoldMessenger.of(c).showSnackBar(const SnackBar(
+                                                                            content:
+                                                                                Text('Кэш удалён')));
+                                                                    }
+                                                                  },
+                                                                  itemBuilder:
+                                                                      (_) =>
+                                                                          const [
+                                                                    PopupMenuItem(
+                                                                        value:
+                                                                            'detail',
+                                                                        child: Text(
+                                                                            'Подробнее')),
+                                                                    PopupMenuItem(
+                                                                        value:
+                                                                            'download',
+                                                                        child: Text(
+                                                                            'Скачать')),
+                                                                    PopupMenuItem(
+                                                                        value:
+                                                                            'delete',
+                                                                        child: Text(
+                                                                            'Удалить кэш')),
+                                                                  ],
+                                                                ),
+                                                              ),
                                                             ],
                                                           ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: 6),
-                                                    Text(title.toString(),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: const TextStyle(
-                                                            fontSize: 12,
-                                                            fontWeight:
-                                                                FontWeight
-                                                                    .w600)),
-                                                    Text(author.toString(),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                            fontSize: 11,
-                                                            color: Colors
-                                                                .grey[600])),
-                                                    if (prog > 0)
-                                                      Padding(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .only(top: 4),
-                                                          child: LinearProgressIndicator(
-                                                              value: prog,
-                                                              minHeight: 2,
-                                                              backgroundColor:
-                                                                  Colors
-                                                                          .grey[
-                                                                      300],
-                                                              valueColor: AlwaysStoppedAnimation(
-                                                                  isFinished
-                                                                      ? Colors
-                                                                          .green
-                                                                      : Theme.of(
-                                                                              c)
-                                                                          .colorScheme
-                                                                          .primary))),
-                                                    if (isFinished)
-                                                      const Padding(
-                                                          padding:
-                                                              EdgeInsets.only(
-                                                                  top: 2),
-                                                          child: Text(
-                                                              'Завершено',
+                                                          const SizedBox(
+                                                              height: 6),
+                                                          Text(title.toString(),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: const TextStyle(
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600)),
+                                                          Text(
+                                                              author.toString(),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
                                                               style: TextStyle(
-                                                                  fontSize: 9,
+                                                                  fontSize: 11,
                                                                   color: Colors
-                                                                      .green))),
-                                                  ],
-                                                ),
-                                              );
-                                            },
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-
-                            if (PlayerUiSettingsService()
-                                .getHomeShowRecent()) ...[
-                              Builder(builder: (ctx) {
-                                final off = OfflineService();
-                                final isOffline = off.isOfflineMode;
-                                final playlists = isOffline
-                                    ? libraryProvider.playlists
-                                        .where((p) =>
-                                            off.isPlaylistDownloaded(p.id))
-                                        .toList()
-                                    : libraryProvider.playlists;
-                                final albums = libraryProvider.recentAlbums;
-                                if (isOffline &&
-                                    playlists.isEmpty &&
-                                    albums.isEmpty)
-                                  return const SizedBox.shrink();
-                                if (!isOffline &&
-                                    albums.isEmpty &&
-                                    playlists.isEmpty)
-                                  return const SizedBox.shrink();
-                                return Column(children: [
-                                  const SizedBox(height: 16),
-                                  _QuickAccessGrid(
-                                    albums:
-                                        albums.take(isDesktop ? 6 : 4).toList(),
-                                    playlists: playlists
-                                        .take(isDesktop ? 3 : 2)
-                                        .toList(),
-                                    isDesktop: isDesktop,
-                                    hPad: hPad,
-                                  ),
-                                ]);
-                              }),
-                            ],
-
-                            const SizedBox(height: 24),
-
-                            // Favorite Playlists перенесены в Миксы (home разгрузка, визуальная иерархия)
-                            // const FavoritePlaylistsSection() — теперь в mixes_screen.dart
-
-                            // Yandex Music Playlists Section — только при интеграции.
-                            if (PlayerUiSettingsService().getHomeShowYandex() &&
-                                yandexProvider.isEnabled)
-                              YandexPlaylistsSection(
-                                hPad: hPad,
-                                isDesktop: isDesktop,
+                                                                          .grey[
+                                                                      600])),
+                                                          if (prog > 0)
+                                                            Padding(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .only(
+                                                                        top: 4),
+                                                                child: LinearProgressIndicator(
+                                                                    value: prog,
+                                                                    minHeight:
+                                                                        2,
+                                                                    backgroundColor:
+                                                                        Colors.grey[
+                                                                            300],
+                                                                    valueColor: AlwaysStoppedAnimation(isFinished
+                                                                        ? Colors
+                                                                            .green
+                                                                        : Theme.of(c)
+                                                                            .colorScheme
+                                                                            .primary))),
+                                                          if (isFinished)
+                                                            const Padding(
+                                                                padding: EdgeInsets
+                                                                    .only(
+                                                                        top: 2),
+                                                                child: Text(
+                                                                    'Завершено',
+                                                                    style: TextStyle(
+                                                                        fontSize:
+                                                                            9,
+                                                                        color: Colors
+                                                                            .green))),
+                                                        ],
+                                                      ),
+                                                    );
+                                                  },
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  );
+                                },
                               ),
-                            if (PlayerUiSettingsService().getHomeShowYandex() &&
-                                yandexProvider.isEnabled)
+
+                              if (PlayerUiSettingsService()
+                                  .getHomeShowRecent()) ...[
+                                Builder(builder: (ctx) {
+                                  final off = OfflineService();
+                                  final isOffline = off.isOfflineMode;
+                                  final playlists = isOffline
+                                      ? libraryProvider.playlists
+                                          .where((p) =>
+                                              off.isPlaylistDownloaded(p.id))
+                                          .toList()
+                                      : libraryProvider.playlists;
+                                  final albums = libraryProvider.recentAlbums;
+                                  if (isOffline &&
+                                      playlists.isEmpty &&
+                                      albums.isEmpty)
+                                    return const SizedBox.shrink();
+                                  if (!isOffline &&
+                                      albums.isEmpty &&
+                                      playlists.isEmpty)
+                                    return const SizedBox.shrink();
+                                  return Column(children: [
+                                    const SizedBox(height: 16),
+                                    _QuickAccessGrid(
+                                      albums: albums
+                                          .take(isDesktop ? 6 : 4)
+                                          .toList(),
+                                      playlists: playlists
+                                          .take(isDesktop ? 3 : 2)
+                                          .toList(),
+                                      isDesktop: isDesktop,
+                                      hPad: hPad,
+                                    ),
+                                  ]);
+                                }),
+                              ],
+
                               const SizedBox(height: 24),
 
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowPersonalized() &&
-                                recommendationService.enabled &&
-                                personalizedFeed.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: AppLocalizations.of(context)!.forYou,
-                                icon: Icons.stars_rounded,
-                                hPad: hPad,
-                                isCollapsed:
-                                    _collapsedSections.contains('forYou'),
-                                onToggle: () => _toggleSection('forYou'),
-                              ),
-                              if (!_collapsedSections.contains('forYou')) ...[
-                                if (isDesktop)
-                                  _DesktopSongTableHeader(hPad: hPad),
-                                ...personalizedFeed.take(5).map((song) {
-                                  if (isDesktop) {
-                                    return _DesktopSongRow(
+                              // Favorite Playlists перенесены в Миксы (home разгрузка, визуальная иерархия)
+                              // const FavoritePlaylistsSection() — теперь в mixes_screen.dart
+
+                              // Yandex Music Playlists Section — только при интеграции.
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowYandex() &&
+                                  yandexProvider.isEnabled)
+                                YandexPlaylistsSection(
+                                  hPad: hPad,
+                                  isDesktop: isDesktop,
+                                ),
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowYandex() &&
+                                  yandexProvider.isEnabled)
+                                const SizedBox(height: 24),
+
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowPersonalized() &&
+                                  recommendationService.enabled &&
+                                  personalizedFeed.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title: AppLocalizations.of(context)!.forYou,
+                                  icon: Icons.stars_rounded,
+                                  hPad: hPad,
+                                  isCollapsed:
+                                      _collapsedSections.contains('forYou'),
+                                  onToggle: () => _toggleSection('forYou'),
+                                ),
+                                if (!_collapsedSections.contains('forYou')) ...[
+                                  if (isDesktop)
+                                    _DesktopSongTableHeader(hPad: hPad),
+                                  ...personalizedFeed.take(5).map((song) {
+                                    if (isDesktop) {
+                                      return _DesktopSongRow(
+                                        song: song,
+                                        playlist: personalizedFeed,
+                                        index: personalizedFeed.indexOf(song),
+                                        hPad: hPad,
+                                      );
+                                    }
+                                    return SongTile(
                                       song: song,
                                       playlist: personalizedFeed,
                                       index: personalizedFeed.indexOf(song),
-                                      hPad: hPad,
+                                      showAlbum: true,
                                     );
-                                  }
-                                  return SongTile(
-                                    song: song,
-                                    playlist: personalizedFeed,
-                                    index: personalizedFeed.indexOf(song),
-                                    showAlbum: true,
-                                  );
-                                }),
+                                  }),
+                                ],
+                                const SizedBox(height: 24),
                               ],
-                              const SizedBox(height: 24),
-                            ],
 
-                            if (PlayerUiSettingsService().getHomeShowMixes() &&
-                                mixes.containsKey('Quick Picks')) ...[
-                              _SectionTitle(
-                                title: AppLocalizations.of(context)!.quickPicks,
-                                icon: Icons.bolt_rounded,
-                                hPad: hPad,
-                                isCollapsed:
-                                    _collapsedSections.contains('quickPicks'),
-                                onToggle: () => _toggleSection('quickPicks'),
-                              ),
-                              if (!_collapsedSections
-                                  .contains('quickPicks')) ...[
-                                if (isDesktop)
-                                  _DesktopSongTableHeader(hPad: hPad),
-                                ...mixes['Quick Picks']!.take(5).map((song) {
-                                  if (isDesktop) {
-                                    return _DesktopSongRow(
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowMixes() &&
+                                  mixes.containsKey('Quick Picks')) ...[
+                                _SectionTitle(
+                                  title:
+                                      AppLocalizations.of(context)!.quickPicks,
+                                  icon: Icons.bolt_rounded,
+                                  hPad: hPad,
+                                  isCollapsed:
+                                      _collapsedSections.contains('quickPicks'),
+                                  onToggle: () => _toggleSection('quickPicks'),
+                                ),
+                                if (!_collapsedSections
+                                    .contains('quickPicks')) ...[
+                                  if (isDesktop)
+                                    _DesktopSongTableHeader(hPad: hPad),
+                                  ...mixes['Quick Picks']!.take(5).map((song) {
+                                    if (isDesktop) {
+                                      return _DesktopSongRow(
+                                        song: song,
+                                        playlist: mixes['Quick Picks']!,
+                                        index:
+                                            mixes['Quick Picks']!.indexOf(song),
+                                        hPad: hPad,
+                                      );
+                                    }
+                                    return SongTile(
                                       song: song,
                                       playlist: mixes['Quick Picks']!,
                                       index:
                                           mixes['Quick Picks']!.indexOf(song),
-                                      hPad: hPad,
+                                      showAlbum: true,
                                     );
-                                  }
-                                  return SongTile(
-                                    song: song,
-                                    playlist: mixes['Quick Picks']!,
-                                    index: mixes['Quick Picks']!.indexOf(song),
-                                    showAlbum: true,
-                                  );
-                                }),
+                                  }),
+                                ],
+                                const SizedBox(height: 24),
                               ],
-                              const SizedBox(height: 24),
-                            ],
 
-                            if (PlayerUiSettingsService().getHomeShowMixes() &&
-                                mixes.containsKey('Discover Mix')) ...[
-                              _SectionTitle(
-                                title:
-                                    AppLocalizations.of(context)!.discoverMix,
-                                icon: Icons.explore_rounded,
-                                hPad: hPad,
-                                isCollapsed:
-                                    _collapsedSections.contains('discoverMix'),
-                                onToggle: () => _toggleSection('discoverMix'),
-                              ),
-                              if (!_collapsedSections
-                                  .contains('discoverMix')) ...[
-                                if (isDesktop)
-                                  _DesktopSongTableHeader(hPad: hPad),
-                                ...mixes['Discover Mix']!.take(5).map((song) {
-                                  if (isDesktop) {
-                                    return _DesktopSongRow(
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowMixes() &&
+                                  mixes.containsKey('Discover Mix')) ...[
+                                _SectionTitle(
+                                  title:
+                                      AppLocalizations.of(context)!.discoverMix,
+                                  icon: Icons.explore_rounded,
+                                  hPad: hPad,
+                                  isCollapsed: _collapsedSections
+                                      .contains('discoverMix'),
+                                  onToggle: () => _toggleSection('discoverMix'),
+                                ),
+                                if (!_collapsedSections
+                                    .contains('discoverMix')) ...[
+                                  if (isDesktop)
+                                    _DesktopSongTableHeader(hPad: hPad),
+                                  ...mixes['Discover Mix']!.take(5).map((song) {
+                                    if (isDesktop) {
+                                      return _DesktopSongRow(
+                                        song: song,
+                                        playlist: mixes['Discover Mix']!,
+                                        index: mixes['Discover Mix']!
+                                            .indexOf(song),
+                                        hPad: hPad,
+                                      );
+                                    }
+                                    return SongTile(
                                       song: song,
                                       playlist: mixes['Discover Mix']!,
                                       index:
                                           mixes['Discover Mix']!.indexOf(song),
-                                      hPad: hPad,
+                                      showAlbum: true,
                                     );
-                                  }
-                                  return SongTile(
-                                    song: song,
-                                    playlist: mixes['Discover Mix']!,
-                                    index: mixes['Discover Mix']!.indexOf(song),
-                                    showAlbum: true,
-                                  );
-                                }),
-                              ],
-                              const SizedBox(height: 24),
-                            ],
-
-                            if (PlayerUiSettingsService().getHomeShowMixes())
-                              for (final entry in mixes.entries.where(
-                                (e) =>
-                                    e.key != 'Quick Picks' &&
-                                    e.key != 'Discover Mix' &&
-                                    !e.key.contains('Vibes'),
-                              )) ...[
-                                _SectionTitle(
-                                  title: _localizedMixTitle(context, entry.key),
-                                  icon: Icons.album_rounded,
-                                  hPad: hPad,
-                                ),
-                                if (isDesktop)
-                                  _DesktopSongTableHeader(hPad: hPad),
-                                ...entry.value.take(5).map((song) {
-                                  if (isDesktop) {
-                                    return _DesktopSongRow(
-                                      song: song,
-                                      playlist: entry.value,
-                                      index: entry.value.indexOf(song),
-                                      hPad: hPad,
-                                    );
-                                  }
-                                  return SongTile(
-                                    song: song,
-                                    playlist: entry.value,
-                                    index: entry.value.indexOf(song),
-                                    showAlbum: true,
-                                  );
-                                }),
+                                  }),
+                                ],
                                 const SizedBox(height: 24),
                               ],
 
-                            if (PlayerUiSettingsService().getHomeShowMixes())
-                              for (final entry in mixes.entries.where(
-                                (e) => e.key.contains('Vibes'),
-                              )) ...[
-                                _SectionTitle(
-                                  title: _localizedMixTitle(context, entry.key),
-                                  icon: Icons.nightlight_round,
-                                  hPad: hPad,
-                                ),
-                                if (isDesktop)
-                                  _DesktopSongTableHeader(hPad: hPad),
-                                ...entry.value.take(5).map((song) {
-                                  if (isDesktop) {
-                                    return _DesktopSongRow(
+                              if (PlayerUiSettingsService().getHomeShowMixes())
+                                for (final entry in mixes.entries.where(
+                                  (e) =>
+                                      e.key != 'Quick Picks' &&
+                                      e.key != 'Discover Mix' &&
+                                      !e.key.contains('Vibes'),
+                                )) ...[
+                                  _SectionTitle(
+                                    title:
+                                        _localizedMixTitle(context, entry.key),
+                                    icon: Icons.album_rounded,
+                                    hPad: hPad,
+                                  ),
+                                  if (isDesktop)
+                                    _DesktopSongTableHeader(hPad: hPad),
+                                  ...entry.value.take(5).map((song) {
+                                    if (isDesktop) {
+                                      return _DesktopSongRow(
+                                        song: song,
+                                        playlist: entry.value,
+                                        index: entry.value.indexOf(song),
+                                        hPad: hPad,
+                                      );
+                                    }
+                                    return SongTile(
                                       song: song,
                                       playlist: entry.value,
                                       index: entry.value.indexOf(song),
-                                      hPad: hPad,
+                                      showAlbum: true,
                                     );
-                                  }
-                                  return SongTile(
-                                    song: song,
-                                    playlist: entry.value,
-                                    index: entry.value.indexOf(song),
-                                    showAlbum: true,
-                                  );
-                                }),
+                                  }),
+                                  const SizedBox(height: 24),
+                                ],
+
+                              if (PlayerUiSettingsService().getHomeShowMixes())
+                                for (final entry in mixes.entries.where(
+                                  (e) => e.key.contains('Vibes'),
+                                )) ...[
+                                  _SectionTitle(
+                                    title:
+                                        _localizedMixTitle(context, entry.key),
+                                    icon: Icons.nightlight_round,
+                                    hPad: hPad,
+                                  ),
+                                  if (isDesktop)
+                                    _DesktopSongTableHeader(hPad: hPad),
+                                  ...entry.value.take(5).map((song) {
+                                    if (isDesktop) {
+                                      return _DesktopSongRow(
+                                        song: song,
+                                        playlist: entry.value,
+                                        index: entry.value.indexOf(song),
+                                        hPad: hPad,
+                                      );
+                                    }
+                                    return SongTile(
+                                      song: song,
+                                      playlist: entry.value,
+                                      index: entry.value.indexOf(song),
+                                      showAlbum: true,
+                                    );
+                                  }),
+                                  const SizedBox(height: 24),
+                                ],
+
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowRecentlyPlayed() &&
+                                  libraryProvider.recentAlbums.isNotEmpty) ...[
+                                HorizontalScrollSection(
+                                  title: AppLocalizations.of(context)!
+                                      .recentlyPlayed,
+                                  padding:
+                                      EdgeInsets.symmetric(horizontal: hPad),
+                                  cardSize: isDesktop ? 180 : 150,
+                                  children: libraryProvider.recentAlbums
+                                      .take(10)
+                                      .map(
+                                        (album) => AlbumCard(
+                                          album: album,
+                                          size: isDesktop ? 180 : 150,
+                                          onTap: () =>
+                                              _openAlbum(context, album.id),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
                                 const SizedBox(height: 24),
                               ],
 
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowRecentlyPlayed() &&
-                                libraryProvider.recentAlbums.isNotEmpty) ...[
-                              HorizontalScrollSection(
-                                title: AppLocalizations.of(context)!
-                                    .recentlyPlayed,
-                                padding: EdgeInsets.symmetric(horizontal: hPad),
-                                cardSize: isDesktop ? 180 : 150,
-                                children: libraryProvider.recentAlbums
-                                    .take(10)
-                                    .map(
-                                      (album) => AlbumCard(
-                                        album: album,
-                                        size: isDesktop ? 180 : 150,
-                                        onTap: () =>
-                                            _openAlbum(context, album.id),
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                              const SizedBox(height: 24),
-                            ],
-
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowYourPlaylists() &&
-                                libraryProvider.playlists.isNotEmpty) ...[
-                              HorizontalScrollSection(
-                                title:
-                                    AppLocalizations.of(context)!.yourPlaylists,
-                                padding: EdgeInsets.symmetric(horizontal: hPad),
-                                cardSize: isDesktop ? 180 : 150,
-                                children: libraryProvider.playlists
-                                    .take(10)
-                                    .map(
-                                      (playlist) => _PlaylistCard(
-                                        playlist: playlist,
-                                        size: isDesktop ? 180 : 150,
-                                        onTap: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (context) =>
-                                                PlaylistScreen(
-                                              playlistId: playlist.id,
-                                              playlistName: playlist.name,
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowYourPlaylists() &&
+                                  libraryProvider.playlists.isNotEmpty) ...[
+                                HorizontalScrollSection(
+                                  title: AppLocalizations.of(context)!
+                                      .yourPlaylists,
+                                  padding:
+                                      EdgeInsets.symmetric(horizontal: hPad),
+                                  cardSize: isDesktop ? 180 : 150,
+                                  children: libraryProvider.playlists
+                                      .take(10)
+                                      .map(
+                                        (playlist) => _PlaylistCard(
+                                          playlist: playlist,
+                                          size: isDesktop ? 180 : 150,
+                                          onTap: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  PlaylistScreen(
+                                                playlistId: playlist.id,
+                                                playlistName: playlist.name,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                              const SizedBox(height: 24),
-                            ],
+                                      )
+                                      .toList(),
+                                ),
+                                const SizedBox(height: 24),
+                              ],
 
-                            // === NEW SECTIONS ===
+                              // === NEW SECTIONS ===
 
-                            // Latest Releases
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowLatestReleases() &&
-                                libraryProvider.randomSongs.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: 'Последние релизы',
-                                icon: Icons.new_releases_rounded,
-                                hPad: hPad,
-                              ),
-                              _LatestReleasesSection(
-                                libraryProvider: libraryProvider,
-                                hPad: hPad,
-                              ),
-                              const SizedBox(height: 24),
-                            ],
-
-                            // Artist Mixes (Radio by Artist)
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowArtistMixes() &&
-                                recommendationService.enabled &&
-                                libraryProvider.randomSongs.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: 'Миксы по исполнителям',
-                                subtitle: 'Похожее на треки артиста',
-                                icon: Icons.wifi_tethering_rounded,
-                                hPad: hPad,
-                              ),
-                              _ArtistMixesSection(
-                                recommendationService: recommendationService,
-                                hPad: hPad,
-                              ),
-                              const SizedBox(height: 24),
-                            ],
-
-                            // Genre Mixes
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowGenreMixes() &&
-                                libraryProvider.cachedAllSongs.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: 'Миксы по жанрам',
-                                subtitle: 'Начните с этого',
-                                icon: Icons.library_music_rounded,
-                                hPad: hPad,
-                                isCollapsed:
-                                    _collapsedSections.contains('genreMixes'),
-                                onToggle: () => _toggleSection('genreMixes'),
-                              ),
-                              if (!_collapsedSections.contains('genreMixes'))
-                                _GenreMixesSection(
-                                  songs: libraryProvider.cachedAllSongs,
+                              // Latest Releases
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowLatestReleases() &&
+                                  libraryProvider.randomSongs.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title: 'Последние релизы',
+                                  icon: Icons.new_releases_rounded,
                                   hPad: hPad,
                                 ),
-                              const SizedBox(height: 24),
-                            ],
+                                _LatestReleasesSection(
+                                  libraryProvider: libraryProvider,
+                                  hPad: hPad,
+                                ),
+                                const SizedBox(height: 24),
+                              ],
 
-                            // Daily Playlist — с кэшем 24ч по дате (MixCacheService)
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowDailyPlaylist() &&
-                                recommendationService.enabled &&
-                                libraryProvider.randomSongs.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: 'Плейлист дня',
-                                subtitle: 'На основе ваших предпочтений',
-                                icon: Icons.calendar_today_rounded,
-                                hPad: hPad,
-                                isCollapsed: _collapsedSections
-                                    .contains('dailyPlaylist'),
-                                onToggle: () => _toggleSection('dailyPlaylist'),
-                              ),
-                              if (!_collapsedSections.contains('dailyPlaylist'))
-                                Builder(builder: (ctx) {
-                                  final pool =
-                                      libraryProvider.cachedAllSongs.isNotEmpty
-                                          ? libraryProvider.cachedAllSongs
-                                          : libraryProvider.randomSongs;
-                                  _ensureDailyPlaylist(
-                                      pool, recommendationService);
-                                  // Было: getPersonalizedFeed() на КАЖДЫЙ build — тяжёлый
-                                  // скоринг всей библиотеки (лаг) + jitter, т.е. список
-                                  // прыгал при каждой перестройке. Пока кэш грузится —
-                                  // стабильный срез пула, затем _cachedDaily.
-                                  final dailySongs = _cachedDaily.isNotEmpty
-                                      ? _cachedDaily
-                                      : pool.take(20).toList();
-                                  return _DailyPlaylistSection(
-                                      songs: dailySongs, hPad: hPad);
-                                }),
-                              const SizedBox(height: 24),
-                            ],
+                              // Artist Mixes (Radio by Artist)
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowArtistMixes() &&
+                                  recommendationService.enabled &&
+                                  libraryProvider.randomSongs.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title: 'Миксы по исполнителям',
+                                  subtitle: 'Похожее на треки артиста',
+                                  icon: Icons.wifi_tethering_rounded,
+                                  hPad: hPad,
+                                ),
+                                _ArtistMixesSection(
+                                  recommendationService: recommendationService,
+                                  hPad: hPad,
+                                ),
+                                const SizedBox(height: 24),
+                              ],
 
-                            // ИИ-микс дня — ежедневный микс от нейросети.
-                            // Тумблер: Настройки → Оформление → Главная → «ИИ-микс дня».
-                            // Тап — детали (слушать/сохранить/обновить); новый
-                            // несохранённый стирает предыдущий, сохранённые живут
-                            // в Плейлистах сами по себе.
-                            if (PlayerUiSettingsService()
-                                .getHomeShowAiDaily()) ...[
-                              _SectionTitle(
-                                title: 'ИИ-микс дня',
-                                subtitle: 'Ежедневный микс от нейросети',
-                                icon: Icons.auto_awesome_rounded,
-                                hPad: hPad,
-                                isCollapsed:
-                                    _collapsedSections.contains('aiDaily'),
-                                onToggle: () => _toggleSection('aiDaily'),
-                              ),
-                              if (!_collapsedSections.contains('aiDaily'))
-                                _AiDailyHomeCard(hPad: hPad),
-                              const SizedBox(height: 24),
-                            ],
+                              // Genre Mixes
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowGenreMixes() &&
+                                  libraryProvider
+                                      .cachedAllSongs.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title: 'Миксы по жанрам',
+                                  subtitle: 'Начните с этого',
+                                  icon: Icons.library_music_rounded,
+                                  hPad: hPad,
+                                  isCollapsed:
+                                      _collapsedSections.contains('genreMixes'),
+                                  onToggle: () => _toggleSection('genreMixes'),
+                                ),
+                                if (!_collapsedSections.contains('genreMixes'))
+                                  _GenreMixesSection(
+                                    songs: libraryProvider.cachedAllSongs,
+                                    hPad: hPad,
+                                  ),
+                                const SizedBox(height: 24),
+                              ],
 
-                            // Yandex Music: Similar Artists
-                            if (PlayerUiSettingsService()
-                                    .getHomeShowYandexSimilar() &&
-                                yandexProvider.isEnabled &&
-                                yandexProvider.hasToken &&
-                                libraryProvider.artists.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: 'Похожие исполнители',
-                                subtitle: 'из Yandex Music',
-                                icon: Icons.explore_rounded,
-                                hPad: hPad,
-                              ),
-                              _YandexSimilarArtistsSection(
-                                artists: libraryProvider.artists,
-                                hPad: hPad,
-                              ),
-                              const SizedBox(height: 24),
-                            ],
+                              // Daily Playlist — с кэшем 24ч по дате (MixCacheService)
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowDailyPlaylist() &&
+                                  recommendationService.enabled &&
+                                  libraryProvider.randomSongs.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title: 'Плейлист дня',
+                                  subtitle: 'На основе ваших предпочтений',
+                                  icon: Icons.calendar_today_rounded,
+                                  hPad: hPad,
+                                  isCollapsed: _collapsedSections
+                                      .contains('dailyPlaylist'),
+                                  onToggle: () =>
+                                      _toggleSection('dailyPlaylist'),
+                                ),
+                                if (!_collapsedSections
+                                    .contains('dailyPlaylist'))
+                                  Builder(builder: (ctx) {
+                                    final pool = libraryProvider
+                                            .cachedAllSongs.isNotEmpty
+                                        ? libraryProvider.cachedAllSongs
+                                        : libraryProvider.randomSongs;
+                                    _ensureDailyPlaylist(
+                                        pool, recommendationService);
+                                    // Было: getPersonalizedFeed() на КАЖДЫЙ build — тяжёлый
+                                    // скоринг всей библиотеки (лаг) + jitter, т.е. список
+                                    // прыгал при каждой перестройке. Пока кэш грузится —
+                                    // стабильный срез пула, затем _cachedDaily.
+                                    final dailySongs = _cachedDaily.isNotEmpty
+                                        ? _cachedDaily
+                                        : pool.take(20).toList();
+                                    return _DailyPlaylistSection(
+                                        songs: dailySongs, hPad: hPad);
+                                  }),
+                                const SizedBox(height: 24),
+                              ],
 
-                            if (!recommendationService.enabled &&
-                                libraryProvider.randomSongs.isNotEmpty) ...[
-                              _SectionTitle(
-                                title: AppLocalizations.of(context)!.madeForYou,
-                                hPad: hPad,
-                              ),
-                              if (isDesktop)
-                                _DesktopSongTableHeader(hPad: hPad),
-                              ...libraryProvider.randomSongs
-                                  .take(5)
-                                  .map((song) {
-                                final index =
-                                    libraryProvider.randomSongs.indexOf(
-                                  song,
-                                );
-                                if (isDesktop) {
-                                  return _DesktopSongRow(
+                              // ИИ-микс дня — ежедневный микс от нейросети.
+                              // Тумблер: Настройки → Оформление → Главная → «ИИ-микс дня».
+                              // Тап — детали (слушать/сохранить/обновить); новый
+                              // несохранённый стирает предыдущий, сохранённые живут
+                              // в Плейлистах сами по себе.
+                              if (PlayerUiSettingsService()
+                                  .getHomeShowAiDaily()) ...[
+                                _SectionTitle(
+                                  title: 'ИИ-микс дня',
+                                  subtitle: 'Ежедневный микс от нейросети',
+                                  icon: Icons.auto_awesome_rounded,
+                                  hPad: hPad,
+                                  isCollapsed:
+                                      _collapsedSections.contains('aiDaily'),
+                                  onToggle: () => _toggleSection('aiDaily'),
+                                ),
+                                if (!_collapsedSections.contains('aiDaily'))
+                                  _AiDailyHomeCard(hPad: hPad),
+                                const SizedBox(height: 24),
+                              ],
+
+                              // Yandex Music: Similar Artists
+                              if (PlayerUiSettingsService()
+                                      .getHomeShowYandexSimilar() &&
+                                  yandexProvider.isEnabled &&
+                                  yandexProvider.hasToken &&
+                                  libraryProvider.artists.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title: 'Похожие исполнители',
+                                  subtitle: 'из Yandex Music',
+                                  icon: Icons.explore_rounded,
+                                  hPad: hPad,
+                                ),
+                                _YandexSimilarArtistsSection(
+                                  artists: libraryProvider.artists,
+                                  hPad: hPad,
+                                ),
+                                const SizedBox(height: 24),
+                              ],
+
+                              if (!recommendationService.enabled &&
+                                  libraryProvider.randomSongs.isNotEmpty) ...[
+                                _SectionTitle(
+                                  title:
+                                      AppLocalizations.of(context)!.madeForYou,
+                                  hPad: hPad,
+                                ),
+                                if (isDesktop)
+                                  _DesktopSongTableHeader(hPad: hPad),
+                                ...libraryProvider.randomSongs
+                                    .take(5)
+                                    .map((song) {
+                                  final index =
+                                      libraryProvider.randomSongs.indexOf(
+                                    song,
+                                  );
+                                  if (isDesktop) {
+                                    return _DesktopSongRow(
+                                      song: song,
+                                      playlist: libraryProvider.randomSongs,
+                                      index: index,
+                                      hPad: hPad,
+                                    );
+                                  }
+                                  return SongTile(
                                     song: song,
                                     playlist: libraryProvider.randomSongs,
                                     index: index,
-                                    hPad: hPad,
+                                    showAlbum: true,
                                   );
-                                }
-                                return SongTile(
-                                  song: song,
-                                  playlist: libraryProvider.randomSongs,
-                                  index: index,
-                                  showAlbum: true,
-                                );
-                              }),
-                              const SizedBox(height: 24),
-                            ],
+                                }),
+                                const SizedBox(height: 24),
+                              ],
 
-                            if (libraryProvider.recentAlbums.isEmpty &&
-                                libraryProvider.playlists.isEmpty &&
-                                libraryProvider.randomSongs.isEmpty &&
-                                mixes.isEmpty) ...[
-                              const SizedBox(height: 48),
-                              Center(
-                                child: Column(
-                                  children: [
-                                    Icon(
-                                      Icons.music_note_rounded,
-                                      size: 64,
-                                      color: Colors.grey[600],
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      AppLocalizations.of(
-                                        context,
-                                      )!
-                                          .noContentAvailable,
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w600,
+                              if (libraryProvider.recentAlbums.isEmpty &&
+                                  libraryProvider.playlists.isEmpty &&
+                                  libraryProvider.randomSongs.isEmpty &&
+                                  mixes.isEmpty) ...[
+                                const SizedBox(height: 48),
+                                Center(
+                                  child: Column(
+                                    children: [
+                                      Icon(
+                                        Icons.music_note_rounded,
+                                        size: 64,
                                         color: Colors.grey[600],
                                       ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      AppLocalizations.of(context)!
-                                          .tryRefreshing,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: Colors.grey[500],
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        AppLocalizations.of(
+                                          context,
+                                        )!
+                                            .noContentAvailable,
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.grey[600],
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 24),
-                                    ElevatedButton.icon(
-                                      onPressed: () =>
-                                          libraryProvider.refresh(),
-                                      icon: const Icon(Icons.refresh),
-                                      label: Text(
-                                        AppLocalizations.of(context)!.refresh,
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        AppLocalizations.of(context)!
+                                            .tryRefreshing,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: Colors.grey[500],
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(height: 24),
+                                      ElevatedButton.icon(
+                                        onPressed: () =>
+                                            libraryProvider.refresh(),
+                                        icon: const Icon(Icons.refresh),
+                                        label: Text(
+                                          AppLocalizations.of(context)!.refresh,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
-
-                          ],
-                        ),
-                      );
-                    },
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        ), // close Scaffold
-        // Быстрые действия выезжают вниз из-под стрелки, матовая подложка.
-        Positioned(
-          top: MediaQuery.of(context).padding.top + (isDesktop ? 64 : 44) + 8,
-          right: 12,
-          child: AnimatedOpacity(
-            opacity: _showQuickActions ? 1 : 0,
-            duration: const Duration(milliseconds: 200),
-            child: AnimatedSlide(
-              offset: _showQuickActions ? Offset.zero : const Offset(0, -0.25),
-              duration: const Duration(milliseconds: 200),
-              child: IgnorePointer(
-                ignoring: !_showQuickActions,
-                child: _buildQuickActionsPanel(isDark),
+                ],
               ),
             ),
-          ),
-        ),
-        // Scroll to top button overlay
-        if (_showScrollToTop)
+          ), // close Scaffold
+          // Быстрые действия выезжают вниз из-под стрелки, матовая подложка.
           Positioned(
-            right: 16,
-            bottom: 100,
-            child: FloatingActionButton(
-              onPressed: _scrollToTop,
-              backgroundColor: isDark ? AppTheme.darkCard : Colors.grey[200],
-              mini: true,
-              child: Icon(
-                Icons.keyboard_arrow_up,
-                color: isDark ? Colors.white : Colors.black,
+            top: MediaQuery.of(context).padding.top + (isDesktop ? 64 : 44) + 8,
+            right: 12,
+            child: AnimatedOpacity(
+              opacity: _showQuickActions ? 1 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: AnimatedSlide(
+                offset:
+                    _showQuickActions ? Offset.zero : const Offset(0, -0.25),
+                duration: const Duration(milliseconds: 200),
+                child: IgnorePointer(
+                  ignoring: !_showQuickActions,
+                  child: _buildQuickActionsPanel(isDark),
+                ),
               ),
             ),
           ),
-      ],
-    );
+          // Scroll to top button overlay
+          if (_showScrollToTop)
+            Positioned(
+              right: 16,
+              bottom: 100,
+              child: FloatingActionButton(
+                onPressed: _scrollToTop,
+                backgroundColor: isDark ? AppTheme.darkCard : Colors.grey[200],
+                mini: true,
+                child: Icon(
+                  Icons.keyboard_arrow_up,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+            ),
+        ],
+      );
     });
   }
 
@@ -4040,12 +4132,14 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
     await _persistSelection();
     try {
       await bridgeRef
-          .pushSharedWaveSettings(_explicitPills(brainSettings?.languageStrict ?? false))
+          .pushSharedWaveSettings(
+              _explicitPills(brainSettings?.languageStrict ?? false))
           .timeout(const Duration(seconds: 4), onTimeout: () => false);
     } catch (_) {}
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Пилюли сброшены, отложенное применение отменено')),
+        const SnackBar(
+            content: Text('Пилюли сброшены, отложенное применение отменено')),
       );
     }
   }
@@ -4642,7 +4736,8 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
           }
           if (songs == null || songs.isEmpty) {
             messengerRef.showSnackBar(const SnackBar(
-                content: Text('Пилюли сохранены, но волну собрать не удалось')));
+                content:
+                    Text('Пилюли сохранены, но волну собрать не удалось')));
             return;
           }
           playerRef.playSong(
@@ -4652,8 +4747,8 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
             waveHint: hint.isEmpty ? 'Моя волна' : hint,
             isWave: true,
           );
-          messengerRef.showSnackBar(const SnackBar(
-              content: Text('Пилюли применены — новая волна')));
+          messengerRef.showSnackBar(
+              const SnackBar(content: Text('Пилюли применены — новая волна')));
         } catch (e) {
           messengerRef.showSnackBar(
               SnackBar(content: Text('Не удалось применить пилюли: $e')));
@@ -4889,8 +4984,7 @@ class _MyWaveCustomizeSheetState extends State<_MyWaveCustomizeSheet> {
               const SizedBox(height: 12),
               Row(children: [
                 TextButton(
-                    onPressed: _resetPills,
-                    child: const Text('Сбросить')),
+                    onPressed: _resetPills, child: const Text('Сбросить')),
                 const Spacer(),
                 FilledButton(
                   onPressed: _isApplying ? null : _applyWave,

@@ -53,9 +53,11 @@ class _SonarScreenState extends State<SonarScreen>
   _SonarPhase _phase = _SonarPhase.checking;
   String? _statusError;
   bool _sonarEnabled = false;
+
   /// Предупреждение о покрытии отпечатками (не блокирует кнопку):
   /// сонар включён, но enroll не снят — узнавание вернёт «не узнал».
   String? _coverageNote;
+  String? _coverageInfo;
   final AudioRecorder _recorder = AudioRecorder();
   late final AnimationController _pulse;
   Timer? _tick;
@@ -91,10 +93,10 @@ class _SonarScreenState extends State<SonarScreen>
       _phase = _SonarPhase.checking;
       _statusError = null;
       _coverageNote = null;
+      _coverageInfo = null;
     });
     try {
-      final bridge =
-          Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
       if (!bridge.isActive) {
         if (!mounted) return;
         setState(() {
@@ -116,7 +118,10 @@ class _SonarScreenState extends State<SonarScreen>
       // Покрытие отпечатками: включили тумблер, но enroll не снят —
       // узнавать нечего. Показываем хинт, кнопку не блокируем.
       String? coverageNote;
+      String? coverageInfo;
       String? disabledMsg;
+      debugPrint(
+          '[Sonar] status enabled=$enabled keys=${st.keys.take(8).toList()}');
       if (enabled) {
         final cov = st['coverage'];
         if (cov is Map) {
@@ -126,6 +131,9 @@ class _SonarScreenState extends State<SonarScreen>
           final fpN = fp is num ? fp.toInt() : int.tryParse('$fp') ?? -1;
           final totalN =
               total is num ? total.toInt() : int.tryParse('$total') ?? -1;
+          if (fpN >= 0 && totalN >= 0) {
+            coverageInfo = 'Отпечатков в базе: $fpN из $totalN';
+          }
           if (fpN == 0) {
             coverageNote = totalN > 0
                 ? 'Сонар включён, но отпечатков нет (0 из $totalN).\n'
@@ -143,6 +151,7 @@ class _SonarScreenState extends State<SonarScreen>
         _sonarEnabled = enabled;
         _statusError = disabledMsg;
         _coverageNote = coverageNote;
+        _coverageInfo = coverageInfo;
       });
     } catch (e) {
       debugPrint('[Sonar] check failed: $e');
@@ -157,8 +166,7 @@ class _SonarScreenState extends State<SonarScreen>
 
   Future<void> _runEnroll() async {
     if (_enrolling) return;
-    final bridge =
-        Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
     final client = bridge.client;
     if (client == null) {
       setState(() => _error = 'KumaFlow Brain выключен');
@@ -174,7 +182,7 @@ class _SonarScreenState extends State<SonarScreen>
       if (!mounted) return;
       setState(() => _info =
           'Сканирование отпечатков запущено в мозге. Это может занять время — '
-          'проверь покрытие чуть позже.');
+              'проверь покрытие чуть позже.');
       Future.delayed(const Duration(seconds: 4), () {
         if (mounted) _checkStatus();
       });
@@ -203,14 +211,14 @@ class _SonarScreenState extends State<SonarScreen>
     if (e is TimeoutException) {
       return 'Сервер не отвечает (таймаут).\nПроверь, что мозг запущен и доступен в LAN.';
     }
-    final msg = e.toString().replaceAll(
-        RegExp(r'KumaFlowBrainException\(\d+\):\s*'), '');
+    final msg = e
+        .toString()
+        .replaceAll(RegExp(r'KumaFlowBrainException\(\d+\):\s*'), '');
     return 'Сервер не отвечает: $msg';
   }
 
   Future<void> _startListening() async {
-    if (_phase == _SonarPhase.recording ||
-        _phase == _SonarPhase.recognizing) {
+    if (_phase == _SonarPhase.recording || _phase == _SonarPhase.recognizing) {
       return;
     }
     setState(() {
@@ -226,8 +234,8 @@ class _SonarScreenState extends State<SonarScreen>
       }
       if (!status.isGranted) {
         if (!mounted) return;
-        setState(() => _error =
-            'Нет доступа к микрофону. Разреши в настройках телефона.');
+        setState(() =>
+            _error = 'Нет доступа к микрофону. Разреши в настройках телефона.');
         return;
       }
     } catch (e) {
@@ -239,8 +247,7 @@ class _SonarScreenState extends State<SonarScreen>
     String path;
     try {
       final dir = await getTemporaryDirectory();
-      path =
-          '${dir.path}/sonar_${DateTime.now().millisecondsSinceEpoch}.wav';
+      path = '${dir.path}/sonar_${DateTime.now().millisecondsSinceEpoch}.wav';
       final hasPerm = await _recorder.hasPermission();
       if (!hasPerm) {
         if (!mounted) return;
@@ -284,10 +291,8 @@ class _SonarScreenState extends State<SonarScreen>
 
   Future<void> _stopAndRecognize(String path) async {
     _tick?.cancel();
-    final bridge =
-        Provider.of<KumaFlowBrainBridge>(context, listen: false);
-    final subsonic =
-        Provider.of<SubsonicService>(context, listen: false);
+    final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
+    final subsonic = Provider.of<SubsonicService>(context, listen: false);
     String? stoppedPath;
     try {
       stoppedPath = await _recorder.stop();
@@ -310,6 +315,9 @@ class _SonarScreenState extends State<SonarScreen>
           .sonarRecognize(bytes, filename: 'query.wav')
           .timeout(const Duration(seconds: 65));
       final m = res['match'];
+      debugPrint('[Sonar] recognize: match=${m != null} '
+          'query_hashes=${res['query_hashes']} note=${res['note']} '
+          'took_ms=${res['took_ms']} keys=${res.keys.take(8).toList()}');
       if (m is! Map) {
         if (!mounted) return;
         final qh = res['query_hashes'] is num
@@ -326,8 +334,9 @@ class _SonarScreenState extends State<SonarScreen>
           msg = 'В библиотеке ещё нет отпечатков треков — сонару не с чем '
               'сравнивать. Запусти сканирование отпечатков.';
         } else {
-          msg = 'Трек не узнан (совпадений: $qh). Попробуй ближе к источнику '
-              'звука или выбери момент без речи.';
+          msg = 'Трек не узнан: из записи извлечено отпечатков — $qh, '
+              'но уверенного совпадения в библиотеке нет. Попробуй ближе к '
+              'источнику звука, громче или выбери момент без речи.';
         }
         setState(() {
           _phase = _SonarPhase.done;
@@ -340,8 +349,7 @@ class _SonarScreenState extends State<SonarScreen>
       final mm = Map<String, dynamic>.from(m);
       final title = (mm['title'] ?? '').toString();
       final artist = (mm['artist_name'] ?? mm['artist'] ?? '').toString();
-      final took =
-          res['took_ms'] is num ? (res['took_ms'] as num).toInt() : 0;
+      final took = res['took_ms'] is num ? (res['took_ms'] as num).toInt() : 0;
       // Резолв в играбельный Song: external_id напрямую, иначе поиск.
       Song? song;
       try {
@@ -349,27 +357,24 @@ class _SonarScreenState extends State<SonarScreen>
         final tid = (mm['track_id'] ?? '').toString();
         if (ext.isNotEmpty) {
           try {
-            song = await subsonic
-                .getSong(ext)
-                .timeout(const Duration(seconds: 6));
+            song =
+                await subsonic.getSong(ext).timeout(const Duration(seconds: 6));
           } catch (_) {}
         }
         if (song == null) {
-          final resolved = await KumaFlowBrainWaveResolver(subsonic)
-              .resolve(
-                [
-                  KumaFlowBrainTrack(
-                    trackId: tid.isNotEmpty ? tid : ext,
-                    externalId: ext.isNotEmpty ? ext : null,
-                    title: title,
-                    artist: artist,
-                    score: 0,
-                    reason: 'sonar',
-                  )
-                ],
-                maxTracks: 1,
+          final resolved = await KumaFlowBrainWaveResolver(subsonic).resolve(
+            [
+              KumaFlowBrainTrack(
+                trackId: tid.isNotEmpty ? tid : ext,
+                externalId: ext.isNotEmpty ? ext : null,
+                title: title,
+                artist: artist,
+                score: 0,
+                reason: 'sonar',
               )
-              .timeout(const Duration(seconds: 15));
+            ],
+            maxTracks: 1,
+          ).timeout(const Duration(seconds: 15));
           if (resolved.found.isNotEmpty) song = resolved.found.first.song;
         }
       } catch (_) {}
@@ -438,8 +443,7 @@ class _SonarScreenState extends State<SonarScreen>
                     const CircularProgressIndicator(color: Colors.white),
                     const SizedBox(height: 16),
                     const Text('Проверяю сонар…',
-                        style: TextStyle(
-                            color: Colors.white70, fontSize: 14)),
+                        style: TextStyle(color: Colors.white70, fontSize: 14)),
                   ] else if (_statusError != null &&
                       _phase != _SonarPhase.recording &&
                       _phase != _SonarPhase.recognizing) ...[
@@ -462,6 +466,15 @@ class _SonarScreenState extends State<SonarScreen>
                     _buildMicButton(),
                     const SizedBox(height: 24),
                     _buildHint(),
+                    if (_coverageInfo != null &&
+                        _phase != _SonarPhase.recording &&
+                        _phase != _SonarPhase.recognizing) ...[
+                      const SizedBox(height: 8),
+                      Text(_coverageInfo!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 12, color: Colors.white54)),
+                    ],
                     if (_coverageNote != null &&
                         _phase != _SonarPhase.recording &&
                         _phase != _SonarPhase.recognizing) ...[
@@ -479,8 +492,7 @@ class _SonarScreenState extends State<SonarScreen>
                                 height: 16,
                                 child: CircularProgressIndicator(
                                     strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.graphic_eq_rounded,
-                                size: 18),
+                            : const Icon(Icons.graphic_eq_rounded, size: 18),
                         label: Text(_enrolling
                             ? 'Запускаю…'
                             : 'Снять отпечатки библиотеки'),
@@ -550,10 +562,8 @@ class _SonarScreenState extends State<SonarScreen>
                 : 'Не узнал — можно попробовать ещё раз',
             style: const TextStyle(fontSize: 13, color: Colors.white54));
       default:
-        return const Text(
-            'Нажми и поднеси телефон к звуку\n(~10 секунд)',
-            textAlign: TextAlign.center,
-            style: grey);
+        return const Text('Нажми и поднеси телефон к звуку\n(~10 секунд)',
+            textAlign: TextAlign.center, style: grey);
     }
   }
 
@@ -564,8 +574,7 @@ class _SonarScreenState extends State<SonarScreen>
   Widget _buildMicButton() {
     final listening = _phase == _SonarPhase.recording;
     final busy = listening || _phase == _SonarPhase.recognizing;
-    final progress =
-        listening ? 1.0 - _secondsLeft / _recordSeconds : 0.0;
+    final progress = listening ? 1.0 - _secondsLeft / _recordSeconds : 0.0;
     return GestureDetector(
       onTap: listening
           ? _cancelRecording
@@ -598,9 +607,7 @@ class _SonarScreenState extends State<SonarScreen>
                     strokeWidth: 5,
                     backgroundColor: Colors.white12,
                     valueColor: AlwaysStoppedAnimation<Color>(
-                        listening
-                            ? const Color(0xFFFF9500)
-                            : Colors.white30),
+                        listening ? const Color(0xFFFF9500) : Colors.white30),
                   ),
                 ),
                 // Сама кнопка.
@@ -613,14 +620,8 @@ class _SonarScreenState extends State<SonarScreen>
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
                         colors: listening
-                            ? const [
-                                Color(0xFFFF3B30),
-                                Color(0xFFFF9500)
-                              ]
-                            : const [
-                                Color(0xFF007AFF),
-                                Color(0xFF5856D6)
-                              ],
+                            ? const [Color(0xFFFF3B30), Color(0xFFFF9500)]
+                            : const [Color(0xFF007AFF), Color(0xFF5856D6)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -668,8 +669,7 @@ class _SonarScreenState extends State<SonarScreen>
           onPressed: _sonarEnabled ? _startListening : null,
           icon: const Icon(CupertinoIcons.refresh, size: 16),
           label: const Text('Попробовать ещё'),
-          style:
-              OutlinedButton.styleFrom(foregroundColor: Colors.white),
+          style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
         ),
       );
     }
@@ -677,8 +677,7 @@ class _SonarScreenState extends State<SonarScreen>
     final player = Provider.of<PlayerProvider>(context, listen: false);
     String coverUrl = '';
     try {
-      final subsonic =
-          Provider.of<SubsonicService>(context, listen: false);
+      final subsonic = Provider.of<SubsonicService>(context, listen: false);
       coverUrl = subsonic.getCoverArtUrl(s.coverArt, size: 300);
     } catch (_) {}
     return _ResultShell(
@@ -695,16 +694,14 @@ class _SonarScreenState extends State<SonarScreen>
                 width: 64,
                 height: 64,
                 fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    _fallbackArt(),
+                errorWidget: (_, __, ___) => _fallbackArt(),
               )
             : _fallbackArt(),
       ),
       child: Row(children: [
         Expanded(
           child: FilledButton.icon(
-            onPressed: () =>
-                player.playSong(s, playlist: [s], startIndex: 0),
+            onPressed: () => player.playSong(s, playlist: [s], startIndex: 0),
             icon: const Icon(Icons.play_arrow_rounded, size: 18),
             label: const Text('Играть'),
           ),
@@ -715,13 +712,11 @@ class _SonarScreenState extends State<SonarScreen>
             onPressed: () {
               player.addToQueue(s);
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('В очереди'),
-                  duration: Duration(seconds: 2)));
+                  content: Text('В очереди'), duration: Duration(seconds: 2)));
             },
             icon: const Icon(Icons.queue_music_rounded, size: 18),
             label: const Text('В очередь'),
-            style:
-                OutlinedButton.styleFrom(foregroundColor: Colors.white),
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
           ),
         ),
       ]),
@@ -739,8 +734,8 @@ class _SonarScreenState extends State<SonarScreen>
           end: Alignment.bottomRight,
         ),
       ),
-      child: const Icon(Icons.music_note_rounded,
-          color: Colors.white, size: 32),
+      child:
+          const Icon(Icons.music_note_rounded, color: Colors.white, size: 32),
     );
   }
 }
@@ -772,8 +767,7 @@ class _ResultShell extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
-        border:
-            Border.all(color: Colors.white.withValues(alpha: 0.2)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
       ),
       child: Column(children: [
         Row(children: [
@@ -799,12 +793,12 @@ class _ResultShell extends StatelessWidget {
                   Text(subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: Colors.white70, fontSize: 14)),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 14)),
                 if (note != null)
                   Text(note!,
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 11)),
+                      style:
+                          const TextStyle(color: Colors.white54, fontSize: 11)),
               ],
             ),
           ),

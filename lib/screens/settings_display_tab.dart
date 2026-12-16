@@ -69,6 +69,8 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
   String _homeMyWaveVariant = 'v2';
   String _homeWaveCapsuleStyle = 'arc';
   bool _homeVibeStyle = false;
+  bool _homeShowBooks = true;
+  bool _showBooksTab = true;
 
   ThemeMode _themeMode = ThemeMode.system;
   AccentColor _accentColor = AccentColor.polar;
@@ -129,6 +131,8 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       _homeMyWaveVariant = _playerUiSettings.getHomeMyWaveVariant();
       _homeWaveCapsuleStyle = _playerUiSettings.getHomeWaveCapsuleStyle();
       _homeVibeStyle = _playerUiSettings.getHomeVibeStyle();
+      _homeShowBooks = _playerUiSettings.getHomeShowBooks();
+      _showBooksTab = _playerUiSettings.getShowBooksTab();
       _themeMode = themeService.themeMode;
       _accentColor = themeService.accentColor;
       _liquidGlass = themeService.liquidGlass;
@@ -183,7 +187,8 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
           ),
           const SizedBox(height: 24),
           _buildSection(
-            title: AppLocalizations.of(context)!.liveSearchSection.toUpperCase(),
+            title:
+                AppLocalizations.of(context)!.liveSearchSection.toUpperCase(),
             children: [
               _buildLiveSearchToggle(),
             ],
@@ -192,295 +197,331 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
           _buildSection(
             title: AppLocalizations.of(
               context,
-            )!.artworkStyleSection.toUpperCase(),
+            )!
+                .artworkStyleSection
+                .toUpperCase(),
             children: [_buildArtworkStyleEditor()],
           ),
         ],
         if (!widget.simple) ...[
-        const SizedBox(height: 24),
-        _buildSection(
-          title: 'ГЛАВНАЯ СТРАНИЦА',
-          children: [
-            _buildHomeToggle(
-              label: 'Моя волна',
-              subtitle: 'Герой-карточка KION',
-              value: _homeShowMyWave,
-              onChanged: (v) async {
-                setState(() => _homeShowMyWave = v);
-                await _playerUiSettings.setHomeShowMyWave(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Перемешивание в Моей волне',
-              subtitle: 'Показывает Shuffle 40 рядом с Play',
-              value: _homeShowMyWaveShuffle,
-              onChanged: (v) async {
-                setState(() => _homeShowMyWaveShuffle = v);
-                await _playerUiSettings.setHomeShowMyWaveShuffle(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Анимация «Моя волна»',
-              subtitle: 'Плавные танцующие блобы (изолированный контейнер, 60fps)',
-              value: _homeMyWaveAnimated,
-              onChanged: (v) async {
-                setState(() => _homeMyWaveAnimated = v);
-                await _playerUiSettings.setHomeMyWaveAnimated(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Полноэкранная волна',
-              subtitle:
-                  'Большой фон на весь экран, AI-комментарий и капсулы настроений',
-              value: _homeMyWaveYandex,
-              onChanged: (v) async {
-                setState(() {
-                  _homeMyWaveYandex = v;
-                  if (v) _homeVibeStyle = false;
-                });
-                await _playerUiSettings.setHomeMyWaveYandex(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'V_K Vibe',
-              subtitle:
-                  'Новый вид главной: анимация, большая Play, пилюли и карточки капсул настроения',
-              value: _homeVibeStyle,
-              onChanged: (v) async {
-                setState(() {
-                  _homeVibeStyle = v;
-                  if (v) {
-                    _homeMyWaveYandex = false;
-                    _homeMyWaveV2 = false;
-                  }
-                });
-                await _playerUiSettings.setHomeVibeStyle(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Моя волна V2 (как на ПК)',
-              subtitle: 'Светлая/тёмная карточка + динамика, кнопки наши',
-              value: _homeMyWaveV2,
-              onChanged: (v) async {
-                setState(() {
-                  _homeMyWaveV2 = v;
-                  if (v) _homeVibeStyle = false;
-                });
-                await _playerUiSettings.setHomeMyWaveV2(v);
-              },
-            ),
-            _buildDivider(),
-            _buildWaveVariantSelector(),
-            _buildDivider(),
-            _buildCapsuleStyleSelector(),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Счётчик треков в Моей волне',
-              subtitle: 'Подпись «N треков» в hero-карточке',
-              value: _homeMyWaveShowCount,
-              onChanged: (v) async {
-                setState(() => _homeMyWaveShowCount = v);
-                await _playerUiSettings.setHomeMyWaveShowCount(v);
-              },
-            ),
-            _buildDivider(),
-            _buildWaveFxToggles(),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Миксы',
-              subtitle: 'Quick Picks, Discover и все миксы',
-              value: _homeShowMixes,
-              onChanged: (v) async {
-                setState(() => _homeShowMixes = v);
-                await _playerUiSettings.setHomeShowMixes(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Недавнее',
-              subtitle: 'Альбомы и плейлисты — быстрый доступ',
-              value: _homeShowRecent,
-              onChanged: (v) async {
-                setState(() => _homeShowRecent = v);
-                await _playerUiSettings.setHomeShowRecent(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Персонально',
-              subtitle: 'Подборка «Для вас»',
-              value: _homeShowPersonalized,
-              onChanged: (v) async {
-                setState(() => _homeShowPersonalized = v);
-                await _playerUiSettings.setHomeShowPersonalized(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Яндекс Музыка (внешний сервис)',
-              subtitle:
-                  'Моя волна и плейлисты из внешнего сервиса. Нужен OAuth-токен '
-                  '(Настройки → Музыка → Яндекс Музыка)',
-              value: _homeShowYandex,
-              onChanged: (v) async {
-                setState(() => _homeShowYandex = v);
-                await _playerUiSettings.setHomeShowYandex(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Жанры',
-              subtitle: 'Карусель жанров',
-              value: _homeShowGenre,
-              onChanged: (v) async {
-                setState(() => _homeShowGenre = v);
-                await _playerUiSettings.setHomeShowGenre(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'ИИ Микс',
-              subtitle: 'Отдельный микс от нейросети',
-              value: _homeShowAiMix,
-              onChanged: (v) async {
-                setState(() => _homeShowAiMix = v);
-                await _playerUiSettings.setHomeShowAiMix(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Недавно играли',
-              subtitle: 'Горизонтальная лента последних альбомов',
-              value: _homeShowRecentlyPlayed,
-              onChanged: (v) async {
-                setState(() => _homeShowRecentlyPlayed = v);
-                await _playerUiSettings.setHomeShowRecentlyPlayed(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Ваши плейлисты',
-              subtitle: 'Горизонтальная лента плейлистов',
-              value: _homeShowYourPlaylists,
-              onChanged: (v) async {
-                setState(() => _homeShowYourPlaylists = v);
-                await _playerUiSettings.setHomeShowYourPlaylists(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Последние релизы',
-              subtitle: 'Блок новых альбомов',
-              value: _homeShowLatestReleases,
-              onChanged: (v) async {
-                setState(() => _homeShowLatestReleases = v);
-                await _playerUiSettings.setHomeShowLatestReleases(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Миксы по исполнителям',
-              subtitle: 'Радио-миксы по артистам',
-              value: _homeShowArtistMixes,
-              onChanged: (v) async {
-                setState(() => _homeShowArtistMixes = v);
-                await _playerUiSettings.setHomeShowArtistMixes(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Миксы по жанрам',
-              subtitle: 'Сетки жанровых миксов',
-              value: _homeShowGenreMixes,
-              onChanged: (v) async {
-                setState(() => _homeShowGenreMixes = v);
-                await _playerUiSettings.setHomeShowGenreMixes(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Плейлист дня',
-              subtitle: 'Персональный плейлист на 20 треков',
-              value: _homeShowDailyPlaylist,
-              onChanged: (v) async {
-                setState(() => _homeShowDailyPlaylist = v);
-                await _playerUiSettings.setHomeShowDailyPlaylist(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'ИИ-микс дня',
-              subtitle: 'Ежедневный микс от нейросети на главной',
-              value: _homeShowAiDaily,
-              onChanged: (v) async {
-                setState(() => _homeShowAiDaily = v);
-                await _playerUiSettings.setHomeShowAiDaily(v);
-              },
-            ),
-            _buildDivider(),
-            _buildHomeToggle(
-              label: 'Похожие артисты (внешний сервис)',
-              subtitle:
-                  'Подтягивает похожих артистов из Яндекс Музыки (внешний '
-                  'источник, нужен OAuth-токен)',
-              value: _homeShowYandexSimilar,
-              onChanged: (v) async {
-                setState(() => _homeShowYandexSimilar = v);
-                await _playerUiSettings.setHomeShowYandexSimilar(v);
-              },
-            ),
-            _buildDivider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Сбросить главную к лёгкому виду (только Моя волна)'),
-                  onPressed: () async {
-                    await _playerUiSettings.resetHomeToLightDefaults();
-                    setState(() {
-                      _homeShowMyWave = true;
-                      _homeShowMixes = false;
-                      _homeShowRecent = false;
-                      _homeShowPersonalized = false;
-                      _homeShowYandex = false;
-                      _homeShowGenre = false;
-                      _homeShowAiMix = false;
-                      _homeShowRecentlyPlayed = false;
-                      _homeShowYourPlaylists = false;
-                      _homeShowLatestReleases = false;
-                      _homeShowArtistMixes = false;
-                      _homeShowGenreMixes = false;
-                      _homeShowDailyPlaylist = false;
-                      _homeShowAiDaily = false;
-                      _homeShowYandexSimilar = false;
-                    });
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Главная разгружена — только Моя волна')));
-
-                  },
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'ГЛАВНАЯ СТРАНИЦА',
+            children: [
+              _buildHomeToggle(
+                label: 'Анимация',
+                subtitle: 'Hero-карточка «Моя волна» на главной',
+                value: _homeShowMyWave,
+                onChanged: (v) async {
+                  setState(() => _homeShowMyWave = v);
+                  await _playerUiSettings.setHomeShowMyWave(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Перемешивание в Моей волне',
+                subtitle: 'Показывает Shuffle 40 рядом с Play',
+                value: _homeShowMyWaveShuffle,
+                onChanged: (v) async {
+                  setState(() => _homeShowMyWaveShuffle = v);
+                  await _playerUiSettings.setHomeShowMyWaveShuffle(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Движение волны',
+                subtitle:
+                    'Плавные танцующие блобы в hero (изолированный контейнер, 60fps)',
+                value: _homeMyWaveAnimated,
+                onChanged: (v) async {
+                  setState(() => _homeMyWaveAnimated = v);
+                  await _playerUiSettings.setHomeMyWaveAnimated(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Полноэкранная волна',
+                subtitle:
+                    'Большой фон на весь экран, AI-комментарий и капсулы настроений',
+                value: _homeMyWaveYandex,
+                onChanged: (v) async {
+                  setState(() {
+                    _homeMyWaveYandex = v;
+                    if (v) _homeVibeStyle = false;
+                  });
+                  await _playerUiSettings.setHomeMyWaveYandex(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'V_K Vibe',
+                subtitle:
+                    'Новый вид главной: анимация, большая Play, пилюли и карточки капсул настроения',
+                value: _homeVibeStyle,
+                onChanged: (v) async {
+                  setState(() {
+                    _homeVibeStyle = v;
+                    if (v) {
+                      _homeMyWaveYandex = false;
+                      _homeMyWaveV2 = false;
+                    }
+                  });
+                  await _playerUiSettings.setHomeVibeStyle(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Моя волна V2 (как на ПК)',
+                subtitle: 'Светлая/тёмная карточка + динамика, кнопки наши',
+                value: _homeMyWaveV2,
+                onChanged: (v) async {
+                  setState(() {
+                    _homeMyWaveV2 = v;
+                    if (v) _homeVibeStyle = false;
+                  });
+                  await _playerUiSettings.setHomeMyWaveV2(v);
+                },
+              ),
+              _buildDivider(),
+              _buildWaveVariantSelector(),
+              _buildDivider(),
+              _buildCapsuleStyleSelector(),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Счётчик треков в Моей волне',
+                subtitle: 'Подпись «N треков» в hero-карточке',
+                value: _homeMyWaveShowCount,
+                onChanged: (v) async {
+                  setState(() => _homeMyWaveShowCount = v);
+                  await _playerUiSettings.setHomeMyWaveShowCount(v);
+                },
+              ),
+              _buildDivider(),
+              _buildWaveFxToggles(),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Миксы',
+                subtitle: 'Quick Picks, Discover и все миксы',
+                value: _homeShowMixes,
+                onChanged: (v) async {
+                  setState(() => _homeShowMixes = v);
+                  await _playerUiSettings.setHomeShowMixes(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Недавнее',
+                subtitle: 'Альбомы и плейлисты — быстрый доступ',
+                value: _homeShowRecent,
+                onChanged: (v) async {
+                  setState(() => _homeShowRecent = v);
+                  await _playerUiSettings.setHomeShowRecent(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Персонально',
+                subtitle: 'Подборка «Для вас»',
+                value: _homeShowPersonalized,
+                onChanged: (v) async {
+                  setState(() => _homeShowPersonalized = v);
+                  await _playerUiSettings.setHomeShowPersonalized(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Яндекс Музыка (внешний сервис)',
+                subtitle:
+                    'Моя волна и плейлисты из внешнего сервиса. Нужен OAuth-токен '
+                    '(Настройки → Музыка → Яндекс Музыка)',
+                value: _homeShowYandex,
+                onChanged: (v) async {
+                  setState(() => _homeShowYandex = v);
+                  await _playerUiSettings.setHomeShowYandex(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Жанры',
+                subtitle: 'Карусель жанров',
+                value: _homeShowGenre,
+                onChanged: (v) async {
+                  setState(() => _homeShowGenre = v);
+                  await _playerUiSettings.setHomeShowGenre(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'ИИ Микс',
+                subtitle: 'Отдельный микс от нейросети',
+                value: _homeShowAiMix,
+                onChanged: (v) async {
+                  setState(() => _homeShowAiMix = v);
+                  await _playerUiSettings.setHomeShowAiMix(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Недавно играли',
+                subtitle: 'Горизонтальная лента последних альбомов',
+                value: _homeShowRecentlyPlayed,
+                onChanged: (v) async {
+                  setState(() => _homeShowRecentlyPlayed = v);
+                  await _playerUiSettings.setHomeShowRecentlyPlayed(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Ваши плейлисты',
+                subtitle: 'Горизонтальная лента плейлистов',
+                value: _homeShowYourPlaylists,
+                onChanged: (v) async {
+                  setState(() => _homeShowYourPlaylists = v);
+                  await _playerUiSettings.setHomeShowYourPlaylists(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Последние релизы',
+                subtitle: 'Блок новых альбомов',
+                value: _homeShowLatestReleases,
+                onChanged: (v) async {
+                  setState(() => _homeShowLatestReleases = v);
+                  await _playerUiSettings.setHomeShowLatestReleases(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Миксы по исполнителям',
+                subtitle: 'Радио-миксы по артистам',
+                value: _homeShowArtistMixes,
+                onChanged: (v) async {
+                  setState(() => _homeShowArtistMixes = v);
+                  await _playerUiSettings.setHomeShowArtistMixes(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Миксы по жанрам',
+                subtitle: 'Сетки жанровых миксов',
+                value: _homeShowGenreMixes,
+                onChanged: (v) async {
+                  setState(() => _homeShowGenreMixes = v);
+                  await _playerUiSettings.setHomeShowGenreMixes(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Плейлист дня',
+                subtitle: 'Персональный плейлист на 20 треков',
+                value: _homeShowDailyPlaylist,
+                onChanged: (v) async {
+                  setState(() => _homeShowDailyPlaylist = v);
+                  await _playerUiSettings.setHomeShowDailyPlaylist(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'ИИ-микс дня',
+                subtitle: 'Ежедневный микс от нейросети на главной',
+                value: _homeShowAiDaily,
+                onChanged: (v) async {
+                  setState(() => _homeShowAiDaily = v);
+                  await _playerUiSettings.setHomeShowAiDaily(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                label: 'Похожие артисты (внешний сервис)',
+                subtitle:
+                    'Подтягивает похожих артистов из Яндекс Музыки (внешний '
+                    'источник, нужен OAuth-токен)',
+                value: _homeShowYandexSimilar,
+                onChanged: (v) async {
+                  setState(() => _homeShowYandexSimilar = v);
+                  await _playerUiSettings.setHomeShowYandexSimilar(v);
+                },
+              ),
+              _buildDivider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text(
+                        'Сбросить главную к лёгкому виду (только Моя волна)'),
+                    onPressed: () async {
+                      await _playerUiSettings.resetHomeToLightDefaults();
+                      setState(() {
+                        _homeShowMyWave = true;
+                        _homeShowMixes = false;
+                        _homeShowRecent = false;
+                        _homeShowPersonalized = false;
+                        _homeShowYandex = false;
+                        _homeShowGenre = false;
+                        _homeShowAiMix = false;
+                        _homeShowRecentlyPlayed = false;
+                        _homeShowYourPlaylists = false;
+                        _homeShowLatestReleases = false;
+                        _homeShowArtistMixes = false;
+                        _homeShowGenreMixes = false;
+                        _homeShowDailyPlaylist = false;
+                        _homeShowAiDaily = false;
+                        _homeShowYandexSimilar = false;
+                        _homeShowBooks = false;
+                      });
+                      if (mounted)
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text(
+                                    'Главная разгружена — только Моя волна')));
+                    },
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: 'PROGRESS BAR',
-          children: [_buildProgressBarEditor()],
-        ),
-        const SizedBox(height: 24),
-        _buildSection(
-          title: 'PLAYER DESIGN',
-          children: [
-            _buildPlayerDesignToggle(),
-          ],
-        ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'КНИГИ',
+            children: [
+              _buildHomeToggle(
+                icon: Icons.menu_book_rounded,
+                label: 'Книги на главной',
+                subtitle: 'Блок «Продолжить слушать» на домашней странице',
+                value: _homeShowBooks,
+                onChanged: (v) async {
+                  setState(() => _homeShowBooks = v);
+                  await _playerUiSettings.setHomeShowBooks(v);
+                },
+              ),
+              _buildDivider(),
+              _buildHomeToggle(
+                icon: Icons.menu_rounded,
+                label: 'Книги в нижней панели',
+                subtitle:
+                    'Вкладка «Книги» в нижнем меню (если подключён Audiobookshelf)',
+                value: _showBooksTab,
+                onChanged: (v) async {
+                  setState(() => _showBooksTab = v);
+                  await _playerUiSettings.setShowBooksTab(v);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'PROGRESS BAR',
+            children: [_buildProgressBarEditor()],
+          ),
+          const SizedBox(height: 24),
+          _buildSection(
+            title: 'PLAYER DESIGN',
+            children: [
+              _buildPlayerDesignToggle(),
+            ],
+          ),
         ],
         const SizedBox(height: 40),
       ],
@@ -509,9 +550,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               },
             ),
           ),
-
           const SizedBox(height: 20),
-
           _buildEditorRow(
             icon: Icons.palette_rounded,
             iconColor: const Color(0xFFFF9500),
@@ -524,9 +563,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               },
             ),
           ),
-
           const SizedBox(height: 20),
-
           _buildEditorRow(
             icon: CupertinoIcons.sparkles,
             iconColor: const Color(0xFF64D2FF),
@@ -560,9 +597,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               ],
             ),
           ),
-
           const SizedBox(height: 20),
-
           _buildEditorRow(
             icon: Icons.gradient_rounded,
             iconColor: const Color(0xFFAF52DE),
@@ -591,13 +626,16 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                 SliderTheme(
                   data: SliderTheme.of(context).copyWith(
                     activeTrackColor: Theme.of(context).colorScheme.primary,
-                    inactiveTrackColor: isDark
-                        ? AppTheme.darkDivider
-                        : AppTheme.lightDivider,
+                    inactiveTrackColor:
+                        isDark ? AppTheme.darkDivider : AppTheme.lightDivider,
                     thumbColor: Theme.of(context).colorScheme.primary,
-                    overlayColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                    overlayColor: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.12),
                     trackHeight: 3,
-                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                    thumbShape:
+                        const RoundSliderThumbShape(enabledThumbRadius: 7),
                   ),
                   child: Slider(
                     value: _gradientIntensity,
@@ -619,7 +657,9 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                     decoration: BoxDecoration(
                       color: isDark ? const Color(0xFF121212) : Colors.white,
                       border: Border.all(
-                        color: isDark ? AppTheme.darkDivider : AppTheme.lightDivider,
+                        color: isDark
+                            ? AppTheme.darkDivider
+                            : AppTheme.lightDivider,
                       ),
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -632,9 +672,21 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                Theme.of(context).colorScheme.primary.withValues(alpha: 0.50 * _gradientIntensity),
-                                Theme.of(context).colorScheme.primary.withValues(alpha: 0.30 * _gradientIntensity),
-                                Theme.of(context).colorScheme.primary.withValues(alpha: 0.05 * _gradientIntensity),
+                                Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(
+                                        alpha: 0.50 * _gradientIntensity),
+                                Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(
+                                        alpha: 0.30 * _gradientIntensity),
+                                Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(
+                                        alpha: 0.05 * _gradientIntensity),
                                 Colors.transparent,
                               ],
                               stops: const [0.0, 0.3, 0.7, 1.0],
@@ -665,8 +717,18 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('0%', style: TextStyle(fontSize: 10, color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText)),
-                    Text('100%', style: TextStyle(fontSize: 10, color: isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText)),
+                    Text('0%',
+                        style: TextStyle(
+                            fontSize: 10,
+                            color: isDark
+                                ? AppTheme.darkSecondaryText
+                                : AppTheme.lightSecondaryText)),
+                    Text('100%',
+                        style: TextStyle(
+                            fontSize: 10,
+                            color: isDark
+                                ? AppTheme.darkSecondaryText
+                                : AppTheme.lightSecondaryText)),
                   ],
                 ),
               ],
@@ -1022,6 +1084,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
+    IconData icon = CupertinoIcons.home,
   }) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -1032,11 +1095,20 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
           color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(CupertinoIcons.home, color: Theme.of(context).colorScheme.primary, size: 18),
+        child:
+            Icon(icon, color: Theme.of(context).colorScheme.primary, size: 18),
       ),
       title: Text(label, style: const TextStyle(fontSize: 16)),
-      subtitle: Text(subtitle, style: TextStyle(fontSize: 13, color: _isDark ? AppTheme.darkSecondaryText : AppTheme.lightSecondaryText)),
-      trailing: CupertinoSwitch(value: value, activeTrackColor: Theme.of(context).colorScheme.primary, onChanged: onChanged),
+      subtitle: Text(subtitle,
+          style: TextStyle(
+              fontSize: 13,
+              color: _isDark
+                  ? AppTheme.darkSecondaryText
+                  : AppTheme.lightSecondaryText)),
+      trailing: CupertinoSwitch(
+          value: value,
+          activeTrackColor: Theme.of(context).colorScheme.primary,
+          onChanged: onChanged),
     );
   }
 
@@ -1058,8 +1130,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Вид волны',
-              style: TextStyle(fontSize: 16)),
+          const Text('Вид волны', style: TextStyle(fontSize: 16)),
           const SizedBox(height: 2),
           Text('Тот же центр, фон — как Hero на ПК',
               style: TextStyle(
@@ -1154,8 +1225,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Эффекты волны V2',
-              style: TextStyle(fontSize: 16)),
+          const Text('Эффекты волны V2', style: TextStyle(fontSize: 16)),
           const SizedBox(height: 2),
           Text('Облачка и анимации по жанрам (тап — вкл/выкл)',
               style: TextStyle(
@@ -1165,8 +1235,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                       : AppTheme.lightSecondaryText)),
           const SizedBox(height: 8),
           ValueListenableBuilder<int>(
-            valueListenable:
-                _playerUiSettings.waveFxVersionNotifier,
+            valueListenable: _playerUiSettings.waveFxVersionNotifier,
             builder: (_, __, ___) => Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1176,8 +1245,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                     FilterChip(
                       label: Text(waveMoodLabels[m] ?? m.name),
                       selected: _playerUiSettings.getWaveFx(m),
-                      onSelected: (v) =>
-                          _playerUiSettings.setWaveFx(m, v),
+                      onSelected: (v) => _playerUiSettings.setWaveFx(m, v),
                     ),
               ],
             ),
@@ -1279,7 +1347,9 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
     const referenceSize = 50.0;
     if (_artworkShape == 'circle' || _artworkShape == 'stadium') return 9999.0;
     if (_artworkShape == 'square') return 0.0;
-    if (_artworkShape == 'diamond' || _artworkShape == 'hexagon' || _artworkShape == 'octagon') return 12.0;
+    if (_artworkShape == 'diamond' ||
+        _artworkShape == 'hexagon' ||
+        _artworkShape == 'octagon') return 12.0;
     if (_artworkShape == 'squircle') return 18.0;
     return (_albumArtCornerRadius * previewSize / referenceSize)
         .clamp(0.0, previewSize / 2);
@@ -1353,7 +1423,10 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                       end: Alignment.bottomRight,
                       colors: [
                         Theme.of(context).colorScheme.primary,
-                        Theme.of(context).colorScheme.primary.withValues(alpha: 180),
+                        Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 180),
                       ],
                     ),
                     borderRadius: BorderRadius.circular(
@@ -1416,14 +1489,18 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                         ),
                         child: SliderTheme(
                           data: SliderTheme.of(context).copyWith(
-                            activeTrackColor: Theme.of(context).colorScheme.primary,
+                            activeTrackColor:
+                                Theme.of(context).colorScheme.primary,
                             inactiveTrackColor: _isDark
                                 ? AppTheme.darkDivider
                                 : AppTheme.lightDivider,
                             thumbColor: Theme.of(context).colorScheme.primary,
-                            overlayColor: Theme.of(context).colorScheme.primary.withValues(
-                              alpha: 0.12,
-                            ),
+                            overlayColor: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(
+                                  alpha: 0.12,
+                                ),
                             trackHeight: 3,
                             thumbShape: const RoundSliderThumbShape(
                               enabledThumbRadius: 7,
@@ -1527,7 +1604,8 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             Flexible(
               child: Text(
                 label,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1564,7 +1642,9 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                       : Colors.black.withValues(alpha: 0.06)),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
+                color: isSelected
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.transparent,
               ),
             ),
             child: Text(
@@ -1649,13 +1729,12 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 activeTrackColor: Theme.of(context).colorScheme.primary,
-                inactiveTrackColor: _isDark
-                    ? AppTheme.darkDivider
-                    : AppTheme.lightDivider,
+                inactiveTrackColor:
+                    _isDark ? AppTheme.darkDivider : AppTheme.lightDivider,
                 thumbColor: Theme.of(context).colorScheme.primary,
                 overlayColor: Theme.of(context).colorScheme.primary.withValues(
-                  alpha: 0.12,
-                ),
+                      alpha: 0.12,
+                    ),
                 trackHeight: 3,
                 thumbShape: const RoundSliderThumbShape(
                   enabledThumbRadius: 7,
@@ -1797,7 +1876,9 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               widthFactor: 0.65,
               alignment: Alignment.centerLeft,
               child: AnimatedContainer(
-                duration: _progressBarAnimation ? const Duration(milliseconds: 800) : Duration.zero,
+                duration: _progressBarAnimation
+                    ? const Duration(milliseconds: 800)
+                    : Duration.zero,
                 curve: Curves.easeOutCubic,
                 decoration: BoxDecoration(
                   color: Color(_progressBarColor),
@@ -1816,16 +1897,76 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
   Widget _buildPlayerDesignToggle() {
     final storageService = StorageService();
     final styles = [
-      ('default', 'Default Player', 'Classic KumaFlow style', Icons.play_circle_rounded, const Color(0xFF007AFF)),
-      ('kumaflow_new', 'KumaFlow New', 'Desktop fullscreen port, queue swipe-up', Icons.auto_awesome_rounded, const Color(0xFF4E8CA8)),
-      ('yandex', 'Yandex Music Player Style', 'Dynamic gradients, hover animations', Icons.palette_rounded, AppTheme.appleMusicRed),
-      ('spotify', 'Spotify Style', 'Dark green, rounded controls', Icons.music_note_rounded, const Color(0xFF1DB954)),
-      ('apple', 'Apple Music Style', 'Clean white, blur effects', Icons.apple, const Color(0xFFFA243C)),
-      ('youtube', 'YouTube Music Style', 'Red black, bold typography', Icons.play_arrow_rounded, const Color(0xFFFF0000)),
-      ('vinyl', 'Vinyl Style', 'Spinning disc, warm sound', Icons.album_rounded, const Color(0xFF9C6B30)),
-      ('neon', 'Neon Style', 'Glass card, neon glow', Icons.bolt_rounded, const Color(0xFF00B8D4)),
-      ('deezer', 'Deezer Style', 'Purple gradient, flow design', Icons.waves_rounded, const Color(0xFF8E2DE2)),
-      ('soundcloud', 'SoundCloud Style', 'Orange wave, minimal', Icons.cloud_rounded, const Color(0xFFFF5500)),
+      (
+        'default',
+        'Default Player',
+        'Classic KumaFlow style',
+        Icons.play_circle_rounded,
+        const Color(0xFF007AFF)
+      ),
+      (
+        'kumaflow_new',
+        'KumaFlow New',
+        'Desktop fullscreen port, queue swipe-up',
+        Icons.auto_awesome_rounded,
+        const Color(0xFF4E8CA8)
+      ),
+      (
+        'yandex',
+        'Yandex Music Player Style',
+        'Dynamic gradients, hover animations',
+        Icons.palette_rounded,
+        AppTheme.appleMusicRed
+      ),
+      (
+        'spotify',
+        'Spotify Style',
+        'Dark green, rounded controls',
+        Icons.music_note_rounded,
+        const Color(0xFF1DB954)
+      ),
+      (
+        'apple',
+        'Apple Music Style',
+        'Clean white, blur effects',
+        Icons.apple,
+        const Color(0xFFFA243C)
+      ),
+      (
+        'youtube',
+        'YouTube Music Style',
+        'Red black, bold typography',
+        Icons.play_arrow_rounded,
+        const Color(0xFFFF0000)
+      ),
+      (
+        'vinyl',
+        'Vinyl Style',
+        'Spinning disc, warm sound',
+        Icons.album_rounded,
+        const Color(0xFF9C6B30)
+      ),
+      (
+        'neon',
+        'Neon Style',
+        'Glass card, neon glow',
+        Icons.bolt_rounded,
+        const Color(0xFF00B8D4)
+      ),
+      (
+        'deezer',
+        'Deezer Style',
+        'Purple gradient, flow design',
+        Icons.waves_rounded,
+        const Color(0xFF8E2DE2)
+      ),
+      (
+        'soundcloud',
+        'SoundCloud Style',
+        'Orange wave, minimal',
+        Icons.cloud_rounded,
+        const Color(0xFFFF5500)
+      ),
     ];
     return FutureBuilder<String>(
       future: storageService.getPlayerStyle(),
@@ -1845,22 +1986,61 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                 onTap: () async {
                   await storageService.setPlayerStyle(id);
                   setState(() {});
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title selected')));
+                  if (mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('$title selected')));
                 },
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: selected ? color.withValues(alpha: 0.12) : Colors.transparent,
+                    color: selected
+                        ? color.withValues(alpha: 0.12)
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: selected ? color.withValues(alpha: 0.3) : Colors.transparent),
+                    border: Border.all(
+                        color: selected
+                            ? color.withValues(alpha: 0.3)
+                            : Colors.transparent),
                   ),
                   child: Row(
                     children: [
-                      Container(width: 36, height: 36, decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)), child: Icon(icon, color: color, size: 20)),
+                      Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Icon(icon, color: color, size: 20)),
                       const SizedBox(width: 12),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _isDark ? Colors.white : Colors.black)), Text(subtitle, style: TextStyle(fontSize: 11, color: _isDark ? Colors.white54 : Colors.black54))])),
-                      Radio<String>(value: id, groupValue: current, onChanged: (v) async { if (v != null) { await storageService.setPlayerStyle(v); setState(() {}); }}, activeColor: color),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(title,
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color:
+                                        _isDark ? Colors.white : Colors.black)),
+                            Text(subtitle,
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    color: _isDark
+                                        ? Colors.white54
+                                        : Colors.black54))
+                          ])),
+                      Radio<String>(
+                          value: id,
+                          groupValue: current,
+                          onChanged: (v) async {
+                            if (v != null) {
+                              await storageService.setPlayerStyle(v);
+                              setState(() {});
+                            }
+                          },
+                          activeColor: color),
                     ],
                   ),
                 ),
@@ -1949,7 +2129,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               : AppTheme.lightSecondaryText,
         ),
       ),
-trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
       onTap: () => _launchUrl('https://crowdin.com/project/kumaflow'),
     );
   }
@@ -2009,7 +2189,8 @@ trailing: const Icon(Icons.open_in_new_rounded, size: 18),
               leading: const Icon(CupertinoIcons.device_phone_portrait),
               title: Text(AppLocalizations.of(context)!.systemDefault),
               trailing: localeService.currentLocale == null
-                  ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
+                  ? Icon(Icons.check,
+                      color: Theme.of(context).colorScheme.primary)
                   : null,
               onTap: () {
                 localeService.setLocale(null);
@@ -2029,7 +2210,8 @@ trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                     ),
                     title: Text(entry.value),
                     trailing: isSelected
-                        ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
+                        ? Icon(Icons.check,
+                            color: Theme.of(context).colorScheme.primary)
                         : null,
                     onTap: () {
                       localeService.setLocale(Locale(entry.key));
@@ -2094,9 +2276,21 @@ class _ThemeModeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final options = [
-      (mode: ThemeMode.system, label: AppLocalizations.of(context)!.themeModeSystem, icon: CupertinoIcons.device_phone_portrait),
-      (mode: ThemeMode.light, label: AppLocalizations.of(context)!.themeModeLight, icon: CupertinoIcons.sun_max_fill),
-      (mode: ThemeMode.dark, label: AppLocalizations.of(context)!.themeModeDark, icon: CupertinoIcons.moon_fill),
+      (
+        mode: ThemeMode.system,
+        label: AppLocalizations.of(context)!.themeModeSystem,
+        icon: CupertinoIcons.device_phone_portrait
+      ),
+      (
+        mode: ThemeMode.light,
+        label: AppLocalizations.of(context)!.themeModeLight,
+        icon: CupertinoIcons.sun_max_fill
+      ),
+      (
+        mode: ThemeMode.dark,
+        label: AppLocalizations.of(context)!.themeModeDark,
+        icon: CupertinoIcons.moon_fill
+      ),
     ];
 
     final accent = Theme.of(context).colorScheme.primary;
@@ -2198,4 +2392,3 @@ class _AccentColorPicker extends StatelessWidget {
     );
   }
 }
-

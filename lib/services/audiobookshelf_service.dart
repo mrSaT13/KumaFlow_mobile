@@ -1,57 +1,308 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/book.dart';
+import 'kumaflow_brain/kumaflow_brain_bridge.dart';
+import 'kumaflow_brain/kumaflow_brain_client.dart';
 
 class AudiobookshelfService {
   static const _kEnabled = 'abs_enabled';
   static const _kUrl = 'abs_url';
   static const _kToken = 'abs_token';
 
-  static final AudiobookshelfService _instance = AudiobookshelfService._internal();
+  static final AudiobookshelfService _instance =
+      AudiobookshelfService._internal();
   factory AudiobookshelfService() => _instance;
   AudiobookshelfService._internal();
 
   final ValueNotifier<bool> enabledNotifier = ValueNotifier(false);
+
+  /// Доступны ли книги: локальный ABS включён И настроен, либо интеграция
+  /// активна на KumaFlow Brain. На него подписан виджет на главной.
+  final ValueNotifier<bool> availableNotifier = ValueNotifier(false);
   SharedPreferences? _prefs;
 
+  KumaFlowBrainBridge? _brain;
+  bool _brainListenerAttached = false;
+  bool _brainAvailable = false;
+  bool _brainProbing = false;
+  bool _brainWasActive = false;
+  DateTime _lastBrainProbe = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _brainRetryTimer;
+
   bool get enabled => enabledNotifier.value;
+  bool get _hasLocalConfig =>
+      enabled && getUrl().isNotEmpty && getToken().isNotEmpty;
+
+  /// Режим «через мозг»: локальный ABS не настроен, но мозг отдаёт книги.
+  /// Приоритет у локальной настройки — существующие пользователи не ломаются.
+  bool get isBrainMode => !_hasLocalConfig && _brainAvailable;
+  bool get brainAvailable => _brainAvailable;
+
   Future<void> initialize() async {
     _prefs ??= await SharedPreferences.getInstance();
     enabledNotifier.value = _prefs!.getBool(_kEnabled) ?? false;
+    _notifyAvailability();
+    if (_brain?.isActive == true) {
+      unawaited(refreshBrainAvailability());
+    }
   }
 
   Future<void> setEnabled(bool v) async {
     await initialize();
     await _prefs!.setBool(_kEnabled, v);
     enabledNotifier.value = v;
+    _notifyAvailability();
   }
 
   Future<void> setUrl(String url) async {
     await initialize();
     await _prefs!.setString(_kUrl, url);
+    _notifyAvailability();
   }
+
   String getUrl() => _prefs?.getString(_kUrl) ?? '';
 
   Future<void> setToken(String t) async {
     await initialize();
     await _prefs!.setString(_kToken, t);
+    _notifyAvailability();
   }
+
   String getToken() => _prefs?.getString(_kToken) ?? '';
 
-  bool get isConfigured => enabled && getUrl().isNotEmpty && getToken().isNotEmpty;
+  /// Настроен локальный ABS ИЛИ активна интеграция на мозге.
+  bool get isConfigured => _hasLocalConfig || _brainAvailable;
+
+  void _notifyAvailability() {
+    final v = isConfigured;
+    if (availableNotifier.value != v) availableNotifier.value = v;
+  }
+
+  /// Привязать мозг (вызывается один раз при старте приложения).
+  void attachBrain(KumaFlowBrainBridge? bridge) {
+    _brain = bridge;
+    if (bridge == null) {
+      _brainAvailable = false;
+      _notifyAvailability();
+      return;
+    }
+    if (!_brainListenerAttached) {
+      _brainListenerAttached = true;
+      bridge.addListener(_onBrainChanged);
+      _brainWasActive = bridge.isActive;
+      if (bridge.isActive) {
+        unawaited(refreshBrainAvailability(force: true));
+        _ensureBrainRetry();
+      }
+    }
+  }
+
+  void _ensureBrainRetry() {
+    _brainRetryTimer?.cancel();
+    _brainRetryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final active = _brain?.isActive ?? false;
+      if (!active) {
+        _brainRetryTimer?.cancel();
+        _brainRetryTimer = null;
+        return;
+      }
+      if (_brainAvailable || _brainProbing) return;
+      unawaited(refreshBrainAvailability(force: true));
+    });
+  }
+
+  void _onBrainChanged() {
+    final active = _brain?.isActive ?? false;
+    if (active && !_brainWasActive) {
+      _brainWasActive = true;
+      unawaited(refreshBrainAvailability(force: true));
+      _ensureBrainRetry();
+    } else if (!active && _brainWasActive) {
+      _brainWasActive = false;
+      _brainRetryTimer?.cancel();
+      _brainRetryTimer = null;
+      _setBrainAvailable(false);
+    } else if (active) {
+      unawaited(refreshBrainAvailability());
+    }
+  }
+
+  void _setBrainAvailable(bool v) {
+    debugPrint('[ABS] brainAvailable=$v (configured=${isConfigured})');
+    if (_brainAvailable == v) return;
+    _brainAvailable = v;
+    _notifyAvailability();
+  }
+
+  /// Проверить у мозга наличие включённой интеграции Audiobookshelf.
+  /// Ошибки сети не сбрасывают прошлое состояние (избегаем мигания виджета).
+  Future<void> refreshBrainAvailability({bool force = false}) async {
+    final client = _brain?.client;
+    if (client == null) {
+      _setBrainAvailable(false);
+      return;
+    }
+    final now = DateTime.now();
+    if (_brainProbing) return;
+    if (!force && now.difference(_lastBrainProbe).inSeconds < 30) return;
+    _brainProbing = true;
+    _lastBrainProbe = now;
+    try {
+      debugPrint('[ABS] probing ${client.activeBaseUrl}/api/audiobooks/home');
+      final res = await client
+          .audiobooksHome(limit: 1)
+          .timeout(const Duration(seconds: 10));
+      debugPrint('[ABS] probe response: ok=${res['ok']} '
+          'available=${res['available']} keys=${res.keys.take(8).toList()}');
+      _setBrainAvailable(res['available'] == true);
+    } catch (e) {
+      debugPrint('[ABS] probe failed: $e');
+      // Мозг недоступен/таймаут — оставляем прежний статус.
+    } finally {
+      _brainProbing = false;
+    }
+  }
+
+  KumaFlowBrainClient? get _brainClient => _brain?.client;
+
+  Map<String, dynamic> _brainProgressToAbs(Map<String, dynamic> p) => {
+        'currentTime': (p['current_sec'] as num?)?.toDouble() ?? 0,
+        'duration': (p['duration_sec'] as num?)?.toDouble() ?? 0,
+        'progress': (p['fraction'] as num?)?.toDouble() ?? 0,
+        'isFinished': p['is_finished'] == true,
+        'lastUpdate': p['last_update'] ?? 0,
+      };
+
+  /// Нормализованная книга мозга -> прежняя ABS-форма, чтобы экраны книг
+  /// (главная, список, детали, загрузка) работали без переписывания.
+  Map<String, dynamic> _brainBookToAbs(Map<String, dynamic> raw,
+      {bool detail = false}) {
+    final id = raw['id']?.toString() ?? '';
+    final dur = (raw['duration_sec'] as num?)?.toDouble() ?? 0;
+    final progRaw = raw['progress'];
+    final p = progRaw is Map
+        ? Map<String, dynamic>.from(progRaw)
+        : <String, dynamic>{};
+    final cur = (p['current_sec'] as num?)?.toDouble() ?? 0;
+    final frac = (p['fraction'] as num?)?.toDouble() ?? 0;
+    final fin = p['is_finished'] == true;
+
+    final author = raw['author']?.toString() ?? '';
+    final narrator = raw['narrator']?.toString() ?? '';
+    final seriesRaw = raw['series'];
+    final seriesList = seriesRaw is List ? seriesRaw : const [];
+    final genresRaw = raw['genres'];
+    final genresList = genresRaw is List ? genresRaw : const [];
+    final metadata = <String, dynamic>{
+      'title': raw['title']?.toString() ?? 'Unknown',
+      'authorName': author,
+      'author': author,
+      'authors': author.isEmpty
+          ? const []
+          : author.split(', ').map((n) => {'name': n}).toList(),
+      'narratorName': narrator,
+      'narrators': narrator.isEmpty ? const [] : [narrator],
+      'description': raw['description']?.toString() ?? '',
+      'publisher': raw['publisher']?.toString() ?? '',
+      'publishedYear': raw['year'],
+      'language': raw['language']?.toString() ?? '',
+      'genres': genresList,
+      'series': seriesList,
+    };
+    final partsRaw = raw['parts'];
+    final parts = partsRaw is List
+        ? partsRaw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+    final media = <String, dynamic>{
+      'metadata': metadata,
+      'duration': dur,
+    };
+    if (detail) {
+      final rawFiles = raw['audio_files'];
+      final files = rawFiles is List ? rawFiles : const [];
+      media['audioFiles'] = files
+          .whereType<Map>()
+          .map((f) => <String, dynamic>{
+                'ino': f['id']?.toString() ?? '',
+                'duration': (f['duration_sec'] as num?)?.toDouble() ?? 0,
+                'metadata': {'filename': f['filename']?.toString() ?? ''},
+              })
+          .toList();
+      if (parts.isNotEmpty) {
+        // Для плеера «главы» = parts: каждая глава/кусок уже размаплены на файл.
+        media['chapters'] = [
+          for (int i = 0; i < parts.length; i++)
+            {
+              'id': '${parts[i]['index'] ?? i}',
+              'title': parts[i]['title']?.toString() ?? 'Глава ${i + 1}',
+              'start': (parts[i]['start'] as num?)?.toDouble() ?? 0,
+              'end': (parts[i]['end'] as num?)?.toDouble() ?? 0,
+              'duration': (parts[i]['duration'] as num?)?.toDouble() ?? 0,
+            }
+        ];
+      }
+    }
+    return {
+      'id': id,
+      'libraryItemId': id,
+      'title': metadata['title'],
+      'media': media,
+      'duration': dur,
+      'addedAt': raw['added_at'] ?? 0,
+      'updatedAt': raw['updated_at'] ?? 0,
+      if (detail && parts.isNotEmpty) 'brain_parts': parts,
+      'userMediaProgress': {
+        'currentTime': cur,
+        'duration': dur,
+        'progress': frac,
+        'isFinished': fin,
+        'lastUpdate': p['last_update'] ?? 0,
+      },
+      'brain': raw,
+    };
+  }
 
   String getCoverUrl(String itemId, {int width = 400}) {
-    if (!isConfigured || itemId.isEmpty) return '';
+    if (itemId.isEmpty) return '';
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return '';
+      return c.audiobookCoverUrl(itemId, width: width);
+    }
+    if (!_hasLocalConfig) return '';
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     final token = getToken();
     // Support both header and token query for CachedNetworkImage
     return '$base/api/items/$itemId/cover?width=$width&token=$token';
   }
 
+  /// URL для скачивания файла книги (локально — ABS напрямую, через мозг —
+  /// brain-стрим с токеном в query).
+  String getFileDownloadUrl(String itemId, String fileId) {
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return '';
+      return c.audiobookStreamUrl(itemId, fileId: fileId);
+    }
+    final base = getUrl().replaceAll(RegExp(r'/+$'), '');
+    final token = getToken();
+    return '$base/api/items/$itemId/file/$fileId?token=$token';
+  }
+
   // Direct cover URL with auth header (for CachedNetworkImage httpHeaders)
-  Map<String, String> get authHeaders => {'Authorization': 'Bearer ${getToken()}'};
+  Map<String, String> get authHeaders {
+    if (isBrainMode) {
+      final token = _brain?.client?.authToken ?? '';
+      return token.isEmpty ? const {} : {'Authorization': 'Bearer $token'};
+    }
+    return {'Authorization': 'Bearer ${getToken()}'};
+  }
 
   /// Extract chapters from expanded item: media.chapters or media.audioFiles[].chapters (lissen fallback)
   List<Map<String, dynamic>> extractChapters(Map<String, dynamic> item) {
@@ -65,7 +316,9 @@ class AudiobookshelfService {
     // Prefer media.chapters (top-level)
     final chapters = media['chapters'] as List?;
     if (chapters != null && chapters.isNotEmpty) {
-      return chapters.map((e) => BookChapter.fromJson((e as Map).cast<String, dynamic>())).toList();
+      return chapters
+          .map((e) => BookChapter.fromJson((e as Map).cast<String, dynamic>()))
+          .toList();
     }
     // Fallback: audioFiles -> chapters (demo Pi case: audioFiles[0].chapters)
     final audioFiles = media['audioFiles'] as List?;
@@ -78,7 +331,8 @@ class AudiobookshelfService {
           all.addAll(fChaps.cast<Map<String, dynamic>>());
         }
       }
-      if (all.isNotEmpty) return all.map((e) => BookChapter.fromJson(e)).toList();
+      if (all.isNotEmpty)
+        return all.map((e) => BookChapter.fromJson(e)).toList();
       // If no embedded chapters, treat each file as a chapter (BookResponseConverter.filesAsChapters)
       if (audioFiles.length > 1) {
         double acc = 0;
@@ -86,8 +340,15 @@ class AudiobookshelfService {
         for (final f in audioFiles) {
           final fm = f as Map<String, dynamic>;
           final dur = (fm['duration'] as num?)?.toDouble() ?? 0;
-          final fname = fm['metadata']?['filename'] as String? ?? fm['ino']?.toString() ?? 'Track';
-          filesAsChaps.add(BookChapter(id: fm['ino']?.toString() ?? acc.toString(), title: fname, start: acc, end: acc + dur, duration: dur));
+          final fname = fm['metadata']?['filename'] as String? ??
+              fm['ino']?.toString() ??
+              'Track';
+          filesAsChaps.add(BookChapter(
+              id: fm['ino']?.toString() ?? acc.toString(),
+              title: fname,
+              start: acc,
+              end: acc + dur,
+              duration: dur));
           acc += dur;
         }
         return filesAsChaps;
@@ -106,7 +367,8 @@ class AudiobookshelfService {
   }
 
   /// Build MediaProgress from item + progress data (Lissen mergeLocalItemProgress)
-  MediaProgress? extractMediaProgress(Map<String, dynamic> item, {double? totalDuration}) {
+  MediaProgress? extractMediaProgress(Map<String, dynamic> item,
+      {double? totalDuration}) {
     final dur = totalDuration ?? extractTotalDuration(item);
     // Try embedded userMediaProgress first
     final embedded = item['userMediaProgress'] as Map<String, dynamic>?;
@@ -125,47 +387,96 @@ class AudiobookshelfService {
   }
 
   Future<Map<String, dynamic>?> fetchBookDetail(String itemId) async {
-    if (!isConfigured) return null;
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return null;
+      try {
+        final res = await c
+            .audiobookDetail(itemId)
+            .timeout(const Duration(seconds: 15));
+        return _brainBookToAbs(res, detail: true);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!_hasLocalConfig) return null;
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
-    final url = Uri.parse('$base/api/items/$itemId?expanded=1&include=progress');
-    final resp = await http.get(url, headers: authHeaders).timeout(const Duration(seconds: 10));
+    final url =
+        Uri.parse('$base/api/items/$itemId?expanded=1&include=progress');
+    final resp = await http
+        .get(url, headers: authHeaders)
+        .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) return null;
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
 
   Future<List<Map<String, dynamic>>> fetchContinueListening() async {
-    if (!isConfigured) return [];
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return [];
+      try {
+        final res = await c
+            .audiobooksHome(limit: 12)
+            .timeout(const Duration(seconds: 10));
+        final cont = res['continue'];
+        final recent = res['recent'];
+        final src = (cont is List && cont.isNotEmpty)
+            ? cont
+            : (recent is List ? recent : const []);
+        return src
+            .whereType<Map>()
+            .map((b) => _brainBookToAbs(Map<String, dynamic>.from(b)))
+            .toList();
+      } catch (_) {
+        return [];
+      }
+    }
+    if (!_hasLocalConfig) return [];
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     final url = Uri.parse('$base/api/me/items-in-progress');
-    final resp = await http.get(url, headers: authHeaders).timeout(const Duration(seconds: 10));
+    final resp = await http
+        .get(url, headers: authHeaders)
+        .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) return [];
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
-    final items = (data['items'] ?? data['libraryItems'] ?? data['results'] ?? []) as List;
+    final items = (data['items'] ??
+        data['libraryItems'] ??
+        data['results'] ??
+        []) as List;
     final list = items.cast<Map<String, dynamic>>();
     if (list.isNotEmpty) return list;
     // Fallback: some ABS versions nest under 'data'
-    if (data['data'] is List) return (data['data'] as List).cast<Map<String, dynamic>>();
+    if (data['data'] is List)
+      return (data['data'] as List).cast<Map<String, dynamic>>();
     return list;
   }
 
   /// Fallback for Continue Listening: if items-in-progress empty, filter library items by progress locally
-  Future<List<Map<String, dynamic>>> fetchContinueListeningWithFallback() async {
+  Future<List<Map<String, dynamic>>>
+      fetchContinueListeningWithFallback() async {
     final primary = await fetchContinueListening();
     if (primary.isNotEmpty) return primary;
+    if (isBrainMode) return primary; // мозг уже отдаёт recent как фолбэк
     // Fallback: fetch library books and filter by not finished & started
     try {
       final books = await fetchBooks();
       final filtered = <Map<String, dynamic>>[];
       for (final b in books) {
-        final mp = extractMediaProgress(b, totalDuration: extractTotalDuration(b));
-        double prog = mp?.progress ?? (b['userMediaProgress']?['progress'] as num?)?.toDouble() ?? 0;
-        bool isFin = mp?.isFinished ?? (b['userMediaProgress']?['isFinished'] as bool? ?? prog >= 0.99);
+        final mp =
+            extractMediaProgress(b, totalDuration: extractTotalDuration(b));
+        double prog = mp?.progress ??
+            (b['userMediaProgress']?['progress'] as num?)?.toDouble() ??
+            0;
+        bool isFin = mp?.isFinished ??
+            (b['userMediaProgress']?['isFinished'] as bool? ?? prog >= 0.99);
         if (prog > 0 && !isFin) filtered.add(b);
       }
       // Sort by lastUpdate desc
       filtered.sort((a, b) {
-        final la = (a['userMediaProgress']?['lastUpdate'] as num?)?.toInt() ?? 0;
-        final lb = (b['userMediaProgress']?['lastUpdate'] as num?)?.toInt() ?? 0;
+        final la =
+            (a['userMediaProgress']?['lastUpdate'] as num?)?.toInt() ?? 0;
+        final lb =
+            (b['userMediaProgress']?['lastUpdate'] as num?)?.toInt() ?? 0;
         return lb.compareTo(la);
       });
       return filtered.take(20).toList();
@@ -175,10 +486,26 @@ class AudiobookshelfService {
   }
 
   Future<Map<String, dynamic>?> fetchProgressRaw(String itemId) async {
-    if (!isConfigured) return null;
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return null;
+      try {
+        final res = await c
+            .audiobookProgress(itemId)
+            .timeout(const Duration(seconds: 10));
+        final p = res['progress'];
+        if (p is Map) {
+          return _brainProgressToAbs(Map<String, dynamic>.from(p));
+        }
+      } catch (_) {}
+      return null;
+    }
+    if (!_hasLocalConfig) return null;
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     final url = Uri.parse('$base/api/me/progress/$itemId');
-    final resp = await http.get(url, headers: authHeaders).timeout(const Duration(seconds: 10));
+    final resp = await http
+        .get(url, headers: authHeaders)
+        .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) return null;
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
@@ -187,7 +514,8 @@ class AudiobookshelfService {
     final data = await fetchProgressRaw(itemId);
     if (data == null) return 0;
     // lissen MediaProgressResponse: currentTime / progress
-    if (data.containsKey('currentTime')) return (data['currentTime'] as num?)?.toDouble() ?? 0;
+    if (data.containsKey('currentTime'))
+      return (data['currentTime'] as num?)?.toDouble() ?? 0;
     if (data.containsKey('progress')) {
       final p = (data['progress'] as num).toDouble();
       // if progress is 0-1, need duration to convert; return normalized 0-1 for now, caller can handle
@@ -198,7 +526,8 @@ class AudiobookshelfService {
   }
 
   /// Typed progress fetch — returns MediaProgress with isFinished (Lissen logic)
-  Future<MediaProgress?> fetchMediaProgress(String itemId, {double totalDuration = 0}) async {
+  Future<MediaProgress?> fetchMediaProgress(String itemId,
+      {double totalDuration = 0}) async {
     final raw = await fetchProgressRaw(itemId);
     if (raw == null) return null;
     // raw may be {currentTime, progress, isFinished, duration, lastUpdate}
@@ -208,66 +537,154 @@ class AudiobookshelfService {
   /// Sync progress — lissen uses POST api/session/{itemId}/sync with {currentTime, timeListened}
   /// ABS also accepts PATCH api/me/progress/{itemId} via library sync. Try both.
   /// Also sends isFinished like ABS does (progress>=0.99)
-  Future<void> syncProgress(String itemId, double currentTime, double duration, {double timeListened = 15}) async {
-    if (!isConfigured) return;
+  Future<void> syncProgress(String itemId, double currentTime, double duration,
+      {double timeListened = 15}) async {
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return;
+      try {
+        final isFinished =
+            MediaProgress.computeIsFinished(currentTime, duration);
+        await c
+            .audiobookSaveProgress(
+              itemId,
+              currentSec: currentTime,
+              durationSec: duration,
+              isFinished: isFinished,
+            )
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      return;
+    }
+    if (!_hasLocalConfig) return;
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     final isFinished = MediaProgress.computeIsFinished(currentTime, duration);
     // Try session sync first (lissen path)
     try {
       final url = Uri.parse('$base/api/session/$itemId/sync');
-      final resp = await http.post(url,
-          headers: {...authHeaders, 'Content-Type': 'application/json'},
-          body: jsonEncode({'currentTime': currentTime, 'timeListened': timeListened, 'duration': duration})).timeout(const Duration(seconds: 5));
+      final resp = await http
+          .post(url,
+              headers: {...authHeaders, 'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'currentTime': currentTime,
+                'timeListened': timeListened,
+                'duration': duration
+              }))
+          .timeout(const Duration(seconds: 5));
       if (resp.statusCode < 400) return;
     } catch (_) {}
     // Fallback: PATCH /api/me/progress/{itemId} — include isFinished for ABS filtering
     try {
       final url = Uri.parse('$base/api/me/progress/$itemId');
-      await http.patch(url,
-          headers: {...authHeaders, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'currentTime': currentTime,
-            'duration': duration,
-            'progress': duration > 0 ? currentTime / duration : 0,
-            'isFinished': isFinished,
-            'lastUpdate': DateTime.now().millisecondsSinceEpoch,
-          })).timeout(const Duration(seconds: 5));
+      await http
+          .patch(url,
+              headers: {...authHeaders, 'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'currentTime': currentTime,
+                'duration': duration,
+                'progress': duration > 0 ? currentTime / duration : 0,
+                'isFinished': isFinished,
+                'lastUpdate': DateTime.now().millisecondsSinceEpoch,
+              }))
+          .timeout(const Duration(seconds: 5));
     } catch (_) {}
     // Also try POST for newer ABS
     try {
       final url = Uri.parse('$base/api/me/progress/$itemId');
-      await http.post(url,
-          headers: {...authHeaders, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'currentTime': currentTime,
-            'duration': duration,
-            'progress': duration > 0 ? currentTime / duration : 0,
-            'isFinished': isFinished,
-          })).timeout(const Duration(seconds: 5));
+      await http
+          .post(url,
+              headers: {...authHeaders, 'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'currentTime': currentTime,
+                'duration': duration,
+                'progress': duration > 0 ? currentTime / duration : 0,
+                'isFinished': isFinished,
+              }))
+          .timeout(const Duration(seconds: 5));
     } catch (_) {}
   }
 
-  Future<Map<String, dynamic>?> startPlaybackSession(String itemId, {double currentTime = 0}) async {
+  Future<Map<String, dynamic>?> startPlaybackSession(String itemId,
+      {double currentTime = 0}) async {
     if (!isConfigured) return null;
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     final url = Uri.parse('$base/api/items/$itemId/play');
     try {
-      final resp = await http.post(url,
-          headers: {...authHeaders, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'deviceInfo': {'clientName': 'KumaFlow', 'deviceId': 'kumaflow', 'deviceName': 'KumaFlow'},
-            'supportedMimeTypes': ['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/flac'],
-            'mediaPlayer': 'KumaFlow',
-            'forceTranscode': false,
-            'forceDirectPlay': false,
-          })).timeout(const Duration(seconds: 10));
-      if (resp.statusCode == 200) return jsonDecode(resp.body) as Map<String, dynamic>;
+      final resp = await http
+          .post(url,
+              headers: {...authHeaders, 'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'deviceInfo': {
+                  'clientName': 'KumaFlow',
+                  'deviceId': 'kumaflow',
+                  'deviceName': 'KumaFlow'
+                },
+                'supportedMimeTypes': [
+                  'audio/mpeg',
+                  'audio/mp4',
+                  'audio/ogg',
+                  'audio/flac'
+                ],
+                'mediaPlayer': 'KumaFlow',
+                'forceTranscode': false,
+                'forceDirectPlay': false,
+              }))
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200)
+        return jsonDecode(resp.body) as Map<String, dynamic>;
     } catch (_) {}
     return null;
   }
 
-  Future<List<Map<String, dynamic>>> searchBooks(String query, {String libraryId = ''}) async {
-    if (!isConfigured || query.trim().isEmpty) return [];
+  Future<List<Map<String, dynamic>>> searchBooks(String query,
+      {String libraryId = ''}) async {
+    if (query.trim().isEmpty) return [];
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return [];
+      var books = <Map<String, dynamic>>[];
+      try {
+        final res = await c
+            .audiobooksBooks(libraryId: libraryId, q: query.trim(), limit: 20)
+            .timeout(const Duration(seconds: 12));
+        final items = res['items'];
+        if (items is List) {
+          books = items
+              .whereType<Map>()
+              .map((b) => _brainBookToAbs(Map<String, dynamic>.from(b)))
+              .toList();
+        }
+      } catch (e) {
+        debugPrint('[ABS] search "$query" api failed: $e');
+      }
+      if (books.isEmpty) {
+        // Fallback: серверный поиск ABS иногда не находит по q (или его
+        // эндпоинт недоступен) — фильтруем локально по уже загруженному
+        // списку книг (он же используется на странице «Книги»).
+        try {
+          final all = await fetchBooks(limit: 500);
+          final n = query.toLowerCase().trim();
+          books = all
+              .where((b) {
+                final md = b['media'] is Map ? b['media']['metadata'] : null;
+                final title = '${md?['title'] ?? ''}'.toLowerCase();
+                final author =
+                    '${md?['authorName'] ?? md?['author'] ?? ''}'.toLowerCase();
+                final series = '${md?['seriesName'] ?? ''}'.toLowerCase();
+                return title.contains(n) ||
+                    author.contains(n) ||
+                    series.contains(n);
+              })
+              .take(20)
+              .toList();
+        } catch (e) {
+          debugPrint('[ABS] search "$query" local fallback failed: $e');
+        }
+      }
+      debugPrint('[ABS] search "$query" -> ${books.length} books');
+      return books;
+    }
+    if (!_hasLocalConfig) return [];
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     String lid = libraryId;
     if (lid.isEmpty) {
@@ -275,16 +692,26 @@ class AudiobookshelfService {
       if (libs.isNotEmpty) lid = libs.first['id'] as String? ?? '';
     }
     if (lid.isEmpty) return [];
-    final url = Uri.parse('$base/api/libraries/$lid/search?q=${Uri.encodeComponent(query)}&limit=20');
-    final resp = await http.get(url, headers: authHeaders).timeout(const Duration(seconds: 10));
+    final url = Uri.parse(
+        '$base/api/libraries/$lid/search?q=${Uri.encodeComponent(query)}&limit=20');
+    final resp = await http
+        .get(url, headers: authHeaders)
+        .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) return [];
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
-    final books = (data['book'] ?? data['results'] ?? data['items'] ?? []) as List;
+    final books =
+        (data['book'] ?? data['results'] ?? data['items'] ?? []) as List;
     return books.cast<Map<String, dynamic>>();
   }
 
   String getStreamUrl(String itemId, {String? fileId}) {
-    if (!isConfigured || itemId.isEmpty) return '';
+    if (itemId.isEmpty) return '';
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return '';
+      return c.audiobookStreamUrl(itemId, fileId: fileId);
+    }
+    if (!_hasLocalConfig) return '';
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     final token = getToken();
     // Direct stream with token query — just_audio can fetch without header
@@ -295,16 +722,62 @@ class AudiobookshelfService {
   }
 
   Future<List<Map<String, dynamic>>> fetchLibraries() async {
-    if (!isConfigured) return [];
-    final url = Uri.parse('${getUrl().replaceAll(RegExp(r'/+$'), '')}/api/libraries');
-    final resp = await http.get(url, headers: {'Authorization': 'Bearer ${getToken()}' }).timeout(const Duration(seconds: 10));
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return [];
+      final res =
+          await c.audiobooksLibraries().timeout(const Duration(seconds: 10));
+      final libs = res['libraries'];
+      if (libs is List) {
+        return libs
+            .whereType<Map>()
+            .map((l) => <String, dynamic>{
+                  'id': l['id']?.toString() ?? '',
+                  'name': l['name']?.toString() ?? 'Библиотека',
+                  'mediaType': l['media_type']?.toString() ?? '',
+                })
+            .where((l) => (l['id'] as String).isNotEmpty)
+            .toList();
+      }
+      return [];
+    }
+    if (!_hasLocalConfig) return [];
+    final url =
+        Uri.parse('${getUrl().replaceAll(RegExp(r'/+$'), '')}/api/libraries');
+    final resp = await http.get(url, headers: {
+      'Authorization': 'Bearer ${getToken()}'
+    }).timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) throw Exception('ABS ${resp.statusCode}');
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     return (data['libraries'] as List?)?.cast<Map<String, dynamic>>() ?? [];
   }
 
-  Future<List<Map<String, dynamic>>> fetchBooks({String libraryId = '', int limit = 200}) async {
-    if (!isConfigured) return [];
+  Future<List<Map<String, dynamic>>> fetchBooks(
+      {String libraryId = '', int limit = 200}) async {
+    if (isBrainMode) {
+      final c = _brainClient;
+      if (c == null) return [];
+      final out = <Map<String, dynamic>>[];
+      var page = 0;
+      final cap = limit <= 0 ? 100 : limit;
+      try {
+        while (out.length < cap && page < 10) {
+          final chunk = (cap - out.length).clamp(1, 100);
+          final res = await c
+              .audiobooksBooks(libraryId: libraryId, page: page, limit: chunk)
+              .timeout(const Duration(seconds: 15));
+          final items = res['items'];
+          if (items is! List || items.isEmpty) break;
+          for (final b in items.whereType<Map>()) {
+            out.add(_brainBookToAbs(Map<String, dynamic>.from(b)));
+          }
+          if (res['has_more'] != true) break;
+          page++;
+        }
+      } catch (_) {}
+      return out;
+    }
+    if (!_hasLocalConfig) return [];
     final base = getUrl().replaceAll(RegExp(r'/+$'), '');
     // If no libraryId, fetch from all libraries (merge) — previous impl hit /api/libraries which returns libs, not books
     if (libraryId.isEmpty) {
@@ -325,11 +798,18 @@ class AudiobookshelfService {
     }
     final path = '/api/libraries/$libraryId/items';
     // expanded=1 ensures userMediaProgress is included (ABS needs it for progress/isFinished)
-    final url = Uri.parse('$base$path?limit=$limit&expanded=1&include=progress,media');
-    final resp = await http.get(url, headers: {'Authorization': 'Bearer ${getToken()}'}).timeout(const Duration(seconds: 15));
+    final url =
+        Uri.parse('$base$path?limit=$limit&expanded=1&include=progress,media');
+    final resp = await http.get(url, headers: {
+      'Authorization': 'Bearer ${getToken()}'
+    }).timeout(const Duration(seconds: 15));
     if (resp.statusCode != 200) return [];
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
-    final items = (data['results'] ?? data['items'] ?? data['libraries'] ?? data['books'] ?? []) as List;
+    final items = (data['results'] ??
+        data['items'] ??
+        data['libraries'] ??
+        data['books'] ??
+        []) as List;
     return items.cast<Map<String, dynamic>>();
   }
 }

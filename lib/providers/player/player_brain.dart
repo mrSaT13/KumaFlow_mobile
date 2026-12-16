@@ -29,11 +29,21 @@ extension PlayerBrainMirror on PlayerProvider {
     } catch (_) {}
   }
 
+  /// Книги (ABS) и подкасты не являются музыкой: их события/оценки/история
+  /// не должны попадать в мозг и портить вкус/рекомендации.
+  bool _isNonMusicBrainId(String trackId) {
+    return trackId.startsWith('abs_') ||
+        trackId.startsWith('podcast:') ||
+        trackId.startsWith('podcast-');
+  }
+
   void _brainEvent(String trackId, String action, {
     int positionSec = 0,
     String? artistName,
     String? genre,
   }) {
+    if (_isNonMusicBrainId(trackId)) return;
+    if (genre == 'Audiobook' || genre == 'Podcast') return;
     try {
       // ignore: avoid_dynamic_calls
       _brain?.reportEvent(
@@ -47,6 +57,7 @@ extension PlayerBrainMirror on PlayerProvider {
   }
 
   void _brainRate(String trackId, bool? like) {
+    if (_isNonMusicBrainId(trackId)) return;
     try {
       // ignore: avoid_dynamic_calls
       _brain?.reportRate(trackId, like);
@@ -54,6 +65,7 @@ extension PlayerBrainMirror on PlayerProvider {
   }
 
   void _brainHistory(String trackId) {
+    if (_isNonMusicBrainId(trackId)) return;
     try {
       // ignore: avoid_dynamic_calls
       _brain?.reportHistory(trackId);
