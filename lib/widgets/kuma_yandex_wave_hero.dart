@@ -38,6 +38,10 @@ class KumaYandexWaveHero extends StatefulWidget {
   /// чтобы на первом экране не было видно «обреза» следующей секции.
   final double? viewportHeight;
 
+  /// V_K Vibe: альтернативная раскладка главной — большой Play-пилл, пилюли
+  /// и карточки «Капсулы настроения» снизу (взаимоисключающе с обычной).
+  final bool vibeLayout;
+
   const KumaYandexWaveHero({
     super.key,
     required this.songs,
@@ -46,6 +50,7 @@ class KumaYandexWaveHero extends StatefulWidget {
     this.onCustomize,
     this.isGenerating = false,
     this.viewportHeight,
+    this.vibeLayout = false,
   });
 
   @override
@@ -348,6 +353,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           for (final c in _cards.take(16))
             _ArcBubble(
               title: c.title,
+              subtitle: c.subtitle,
               iconCode: c.icon,
               c1: _hslColor(c.paletteFrom, 220),
               c2: _hslColor(c.paletteTo, 268),
@@ -359,30 +365,40 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           arcBubbles.addAll(<_ArcBubble>[
             _ArcBubble(
               title: 'Моя волна',
+              subtitle: 'Персональный поток',
+              iconCode: 'wave',
               c1: const Color(0xFF7C3AED),
               c2: const Color(0xFF2563EB),
               onTap: widget.onPlay,
             ),
             _ArcBubble(
               title: 'Счастливое',
+              subtitle: 'Светлое и бодрое',
+              iconCode: 'mood',
               c1: const Color(0xFF22C55E),
               c2: const Color(0xFF0EA5E9),
               onTap: widget.onShuffle ?? widget.onPlay,
             ),
             _ArcBubble(
               title: 'Спокойное',
+              subtitle: 'Тихий ровный фон',
+              iconCode: 'mood',
               c1: const Color(0xFF0EA5E9),
               c2: const Color(0xFF1E3A8A),
               onTap: widget.onCustomize ?? widget.onPlay,
             ),
             _ArcBubble(
               title: 'Грустное',
+              subtitle: 'Побыть с собой',
+              iconCode: 'mood',
               c1: const Color(0xFF16A34A),
               c2: const Color(0xFF065F46),
               onTap: widget.onCustomize ?? widget.onPlay,
             ),
             _ArcBubble(
               title: 'Бодрое',
+              subtitle: 'Драйв и энергия',
+              iconCode: 'mood',
               c1: const Color(0xFFF97316),
               c2: const Color(0xFFDB2777),
               onTap: widget.onShuffle ?? widget.onPlay,
@@ -403,6 +419,26 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   valueListenable:
                       PlayerUiSettingsService().homeMyWaveVariantNotifier,
                   builder: (_, variant, __) {
+                    final fallback = KumaWaveBackground(
+                      alive: true,
+                      playing: player.isPlaying,
+                      dark: true,
+                      trio: buildWaveTrio(accent, true) ?? defaultWaveTrio,
+                      mood: waveMoodForGenre(commentSong?.genre),
+                      enabledFx: PlayerUiSettingsService().getWaveFxEnabled(),
+                    );
+                    // V_K Vibe всегда с живой V3-анимацией.
+                    if (widget.vibeLayout || variant == 'v3') {
+                      return VibeWaveBackground(
+                        accent: accent,
+                        genre: commentSong?.genre,
+                        energy: _energy,
+                        bpm: _bpm,
+                        isPlaying: player.isPlaying,
+                        dark: true,
+                        fallback: fallback,
+                      );
+                    }
                     if (variant == 'v1') {
                       return DecoratedBox(
                         decoration: BoxDecoration(
@@ -416,27 +452,6 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                             ],
                           ),
                         ),
-                      );
-                    }
-                    final fallback = KumaWaveBackground(
-                      alive: true,
-                      playing: player.isPlaying,
-                      dark: true,
-                      trio: buildWaveTrio(accent, true) ?? defaultWaveTrio,
-                      mood: waveMoodForGenre(commentSong?.genre),
-                      enabledFx: PlayerUiSettingsService().getWaveFxEnabled(),
-                    );
-                    if (variant == 'v3') {
-                      // KumaWave V3 — фрагментный шейдер vibe как на ПК;
-                      // при несовместимости/ошибке сам покажет fallback.
-                      return VibeWaveBackground(
-                        accent: accent,
-                        genre: commentSong?.genre,
-                        energy: _energy,
-                        bpm: _bpm,
-                        isPlaying: player.isPlaying,
-                        dark: true,
-                        fallback: fallback,
                       );
                     }
                     return fallback;
@@ -460,6 +475,172 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   ),
                 ),
               ),
+              if (widget.vibeLayout) ...[
+                Positioned.fill(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GestureDetector(
+                                  onTap: isThisWavePlaying
+                                      ? player.pause
+                                      : widget.onPlay,
+                                  child: Container(
+                                    width: 112,
+                                    height: 58,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(29),
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.white.withValues(alpha: 0.36),
+                                          Colors.white.withValues(alpha: 0.18),
+                                        ],
+                                      ),
+                                      border: Border.all(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.52),
+                                        width: 1.4,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.30),
+                                          blurRadius: 18,
+                                          offset: const Offset(0, 8),
+                                        ),
+                                        BoxShadow(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.12),
+                                          blurRadius: 12,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Center(
+                                      child: widget.isGenerating
+                                          ? const SizedBox(
+                                              width: 24,
+                                              height: 24,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.5,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Icon(
+                                              isThisWavePlaying
+                                                  ? Icons.pause_rounded
+                                                  : Icons.play_arrow_rounded,
+                                              color: const Color(0xFF121218),
+                                              size: 34,
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _heroTitle(player),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.4,
+                                    height: 1.1,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black54,
+                                        blurRadius: 10,
+                                        offset: Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                _vibeGlassChip(
+                                  icon: Icons.auto_awesome_rounded,
+                                  text: _commentLoading || _comment.isEmpty
+                                      ? 'плейлист для нужного момента'
+                                      : _comment,
+                                ),
+                                const SizedBox(height: 8),
+                                _vibeGlassChip(
+                                  icon: _cards.isEmpty
+                                      ? Icons.offline_bolt_rounded
+                                      : Icons.auto_awesome_rounded,
+                                  text: _cards.isEmpty
+                                      ? 'Локальный набор · обновить из KumaFlow Brain'
+                                      : 'Капсулы из KumaFlow Brain',
+                                  onTap: _cards.isEmpty
+                                      ? _retryCatalogNow
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 16, 8),
+                        child: Row(
+                          children: [
+                            const Text(
+                              'Капсулы настроения',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const Spacer(),
+                            if (widget.onCustomize != null)
+                              GestureDetector(
+                                onTap: widget.onCustomize,
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white
+                                        .withValues(alpha: 0.12),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white
+                                          .withValues(alpha: 0.16),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.tune_rounded,
+                                    color: Colors.white,
+                                    size: 16,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 128,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          itemCount: arcBubbles.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (_, i) =>
+                              _VibeCapsuleCard(item: arcBubbles[i]),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ),
+                ),
+              ] else ...[
               Padding(
                 padding: EdgeInsets.fromLTRB(20, 18, 20, bottomPad),
                 child: Column(
@@ -665,6 +846,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                     },
                   ),
                 ),
+              ],
             ],
           ),
         );
@@ -672,8 +854,195 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     );
   }
 
+  Widget _vibeGlassChip({
+    required IconData icon,
+    required String text,
+    VoidCallback? onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 300),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: Colors.white.withValues(alpha: 0.85)),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   static Color _hsl(String raw, double fallbackHue) =>
       _hslColor(raw, fallbackHue);
+}
+
+/// Карточка «Капсулы настроения» для V_K Vibe (как в референсе):
+/// вертикальный градиентный прямоугольник, иконка в стеклянном квадрате,
+/// название и подзаголовок снизу.
+class _VibeCapsuleCard extends StatelessWidget {
+  final _ArcBubble item;
+  const _VibeCapsuleCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final c1 = item.c1;
+    final c2 = item.c2;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: item.onTap,
+      child: Container(
+        width: 108,
+        height: 128,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.lerp(c1, Colors.white, 0.16)!,
+              c1,
+              Color.lerp(c2, Colors.black, 0.25)!,
+            ],
+            stops: const [0.0, 0.45, 1.0],
+          ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.14),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.30),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+            BoxShadow(
+              color: c1.withValues(alpha: 0.18),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.08),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.22),
+                    ],
+                    stops: const [0.0, 0.45, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 10,
+              left: 10,
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.20),
+                  ),
+                ),
+                child: Center(
+                  child: Icon(
+                    _capsuleIconFor(item.title, iconCode: item.iconCode),
+                    size: 18,
+                    color: Colors.white.withValues(alpha: 0.92),
+                  ),
+                ),
+              ),
+            ),
+            if (item.busy)
+              const Positioned(
+                top: 10,
+                right: 10,
+                child: SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 10,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black54,
+                          blurRadius: 5,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (item.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: 10,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Цвет из `hsl(...)`/hex с запасным оттенком. Вынесено на верхний уровень,
@@ -763,6 +1132,7 @@ IconData _capsuleIconFor(String title, {String? iconCode}) {
 /// крайние ниже и мягко уходят за край экрана.
 class _ArcBubble {
   final String title;
+  final String subtitle;
   final String? iconCode;
   final Color c1;
   final Color c2;
@@ -770,6 +1140,7 @@ class _ArcBubble {
   final bool busy;
   const _ArcBubble({
     required this.title,
+    this.subtitle = '',
     this.iconCode,
     required this.c1,
     required this.c2,
@@ -1053,12 +1424,13 @@ class _WaveLinearCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final cardH = (height - 26).clamp(78.0, 108.0);
-    final topPad = ((height - cardH) / 2).clamp(4.0, 20.0);
+    final cardH = (height * 0.58).clamp(76.0, 96.0);
+    final cardW = (cardH * 1.55).clamp(128.0, 168.0);
+    final topPad = (height - cardH - 10).clamp(4.0, 80.0);
     return ListView.separated(
       scrollDirection: Axis.horizontal,
       physics: const ClampingScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(20, topPad, 20, 8),
+      padding: EdgeInsets.fromLTRB(20, topPad, 20, 10),
       itemCount: items.length,
       separatorBuilder: (_, __) => const SizedBox(width: 10),
       itemBuilder: (_, i) {
@@ -1069,32 +1441,32 @@ class _WaveLinearCards extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: item.onTap,
           child: Container(
-            width: 118,
+            width: cardW,
             height: cardH,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(26),
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color.lerp(c1, Colors.white, 0.18)!,
+                  Color.lerp(c1, Colors.white, 0.16)!,
                   c1,
-                  Color.lerp(c1, c2, 0.80)!,
+                  Color.lerp(c1, c2, 0.85)!,
                 ],
                 stops: const [0.0, 0.42, 1.0],
               ),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.14),
+                color: Colors.white.withValues(alpha: 0.16),
                 width: 1,
               ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.28),
-                  blurRadius: 12,
-                  offset: const Offset(0, 5),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
                 ),
                 BoxShadow(
-                  color: c1.withValues(alpha: 0.16),
+                  color: c1.withValues(alpha: 0.18),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),
@@ -1102,16 +1474,16 @@ class _WaveLinearCards extends StatelessWidget {
             ),
             child: Stack(
               children: [
-                // Мягкий блик сверху слева.
+                // Мягкий стеклянный блик сверху.
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(26),
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.center,
                         colors: [
-                          Colors.white.withValues(alpha: 0.16),
+                          Colors.white.withValues(alpha: 0.18),
                           Colors.white.withValues(alpha: 0.0),
                         ],
                       ),
@@ -1134,31 +1506,38 @@ class _WaveLinearCards extends StatelessWidget {
                 else
                   Positioned(
                     top: 10,
-                    right: 10,
-                    child: Icon(
-                      _capsuleIconFor(item.title, iconCode: item.iconCode),
-                      size: 18,
-                      color: Colors.white.withValues(alpha: 0.88),
-                      shadows: const [
-                        Shadow(
-                          color: Colors.black38,
-                          blurRadius: 6,
-                          offset: Offset(0, 2),
+                    left: 10,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.20),
                         ),
-                      ],
+                      ),
+                      child: Center(
+                        child: Icon(
+                          _capsuleIconFor(item.title,
+                              iconCode: item.iconCode),
+                          size: 16,
+                          color: Colors.white.withValues(alpha: 0.92),
+                        ),
+                      ),
                     ),
                   ),
                 Positioned(
-                  left: 12,
+                  left: 13,
                   right: 10,
-                  bottom: 10,
+                  bottom: 11,
                   child: Text(
                     item.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                       height: 1.12,
                       shadows: [

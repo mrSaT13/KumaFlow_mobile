@@ -68,6 +68,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
   bool _homeMyWaveShowCount = true;
   String _homeMyWaveVariant = 'v2';
   String _homeWaveCapsuleStyle = 'arc';
+  bool _homeVibeStyle = false;
 
   ThemeMode _themeMode = ThemeMode.system;
   AccentColor _accentColor = AccentColor.polar;
@@ -127,6 +128,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       _homeMyWaveShowCount = _playerUiSettings.getHomeMyWaveShowCount();
       _homeMyWaveVariant = _playerUiSettings.getHomeMyWaveVariant();
       _homeWaveCapsuleStyle = _playerUiSettings.getHomeWaveCapsuleStyle();
+      _homeVibeStyle = _playerUiSettings.getHomeVibeStyle();
       _themeMode = themeService.themeMode;
       _accentColor = themeService.accentColor;
       _liquidGlass = themeService.liquidGlass;
@@ -235,8 +237,28 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                   'Большой фон на весь экран, AI-комментарий и капсулы настроений',
               value: _homeMyWaveYandex,
               onChanged: (v) async {
-                setState(() => _homeMyWaveYandex = v);
+                setState(() {
+                  _homeMyWaveYandex = v;
+                  if (v) _homeVibeStyle = false;
+                });
                 await _playerUiSettings.setHomeMyWaveYandex(v);
+              },
+            ),
+            _buildDivider(),
+            _buildHomeToggle(
+              label: 'V_K Vibe',
+              subtitle:
+                  'Новый вид главной: анимация, большая Play, пилюли и карточки капсул настроения',
+              value: _homeVibeStyle,
+              onChanged: (v) async {
+                setState(() {
+                  _homeVibeStyle = v;
+                  if (v) {
+                    _homeMyWaveYandex = false;
+                    _homeMyWaveV2 = false;
+                  }
+                });
+                await _playerUiSettings.setHomeVibeStyle(v);
               },
             ),
             _buildDivider(),
@@ -245,7 +267,10 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
               subtitle: 'Светлая/тёмная карточка + динамика, кнопки наши',
               value: _homeMyWaveV2,
               onChanged: (v) async {
-                setState(() => _homeMyWaveV2 = v);
+                setState(() {
+                  _homeMyWaveV2 = v;
+                  if (v) _homeVibeStyle = false;
+                });
                 await _playerUiSettings.setHomeMyWaveV2(v);
               },
             ),

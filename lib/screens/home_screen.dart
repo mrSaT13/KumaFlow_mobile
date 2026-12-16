@@ -857,7 +857,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             // Каталог готовых волн KFB (компактная лента).
                             // В Яндекс-виде капсулы уже внутри hero.
                             if (!PlayerUiSettingsService()
-                                .getHomeMyWaveYandex())
+                                    .getHomeMyWaveYandex() &&
+                                !PlayerUiSettingsService().getHomeVibeStyle())
                               const KumaFlowBrainCatalogBlock(compact: true),
                             // Hero: Моя волна. V1 (KION) и V2 (как на ПК) — независимые
                             // тумблеры: выключенный KION больше не гасит V2.
@@ -868,12 +869,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                       .homeMyWaveV2Notifier,
                                   PlayerUiSettingsService()
                                       .homeShowMyWaveNotifier,
+                                  PlayerUiSettingsService()
+                                      .homeMyWaveYandexNotifier,
+                                  PlayerUiSettingsService()
+                                      .homeVibeStyleNotifier,
                                 ]),
                                 builder: (lctx, __) {
                                   final ui = PlayerUiSettingsService();
                                   final v1 = ui.getHomeShowMyWave();
                                   final v2 = ui.getHomeMyWaveV2();
-                                  if (!v1 && !v2) {
+                                  final vibe = ui.getHomeVibeStyle();
+                                  final yandexFull =
+                                      ui.getHomeMyWaveYandex() || vibe;
+                                  if (!v1 && !v2 && !vibe) {
                                     return const SizedBox.shrink();
                                   }
                                   final subsonicService =
@@ -962,16 +970,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      // Полноэкранный hero Яндекс-стиля стартует
-                                      // вплотную под шапкой — без пустого скролла.
-                                      if (!PlayerUiSettingsService()
-                                          .getHomeMyWaveYandex())
+                                      // Полноэкранный hero (Яндекс-стиль / V_K Vibe)
+                                      // стартует вплотную под шапкой — без пустого скролла.
+                                      if (!yandexFull)
                                         const SizedBox(height: 16),
                                       // Заголовок секции — только у V1 (у V2 как на ПК
                                       // его нет: приветствие отдельно, hero самодостаточен).
-                                      if (v1 &&
-                                          !PlayerUiSettingsService()
-                                              .getHomeMyWaveYandex())
+                                      if (v1 && !yandexFull)
                                         _SectionTitle(
                                           title: 'Моя волна',
                                           subtitle: 'Персональный микс',
@@ -985,12 +990,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                             onPressed: _refreshMyWave,
                                           ),
                                         ),
-                                      if (PlayerUiSettingsService()
-                                          .getHomeMyWaveYandex())
+                                      if (yandexFull)
                                         KumaYandexWaveHero(
                                           songs: displaySongs,
                                           isGenerating: _waveGenerating,
                                           viewportHeight: heroViewportH,
+                                          vibeLayout: vibe,
                                           onPlay: playWave,
                                           onShuffle: shuffleWave,
                                           onCustomize: () =>

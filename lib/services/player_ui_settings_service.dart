@@ -56,6 +56,8 @@ class PlayerUiSettingsService {
   // Новый вид «Моей волны»: большой blob-фон, AI-комментарий (с кешем)
   // и свайп-карусель капсул каталога. Выключается в продвинутых настройках.
   static const String _keyHomeMyWaveYandex = 'home_mywave_yandex_style';
+  // V_K Vibe — альтернативный вид главной (анимация + большая Play + капсулы).
+  static const String _keyHomeVibeStyle = 'home_vibe_style';
 
   static final PlayerUiSettingsService _instance =
       PlayerUiSettingsService._internal();
@@ -125,6 +127,7 @@ class PlayerUiSettingsService {
   final ValueNotifier<bool> homeMyWaveV2Notifier = ValueNotifier(false);
   final ValueNotifier<bool> homeMyWaveShowCountNotifier = ValueNotifier(true);
   final ValueNotifier<bool> homeMyWaveYandexNotifier = ValueNotifier(true);
+  final ValueNotifier<bool> homeVibeStyleNotifier = ValueNotifier(false);
 
   /// v1 | v2 | v3 — вид фона «Моей волны» (как Hero на ПК).
   /// V3 — WebGL-шейдер под музыку, как выбрано в настройках ПК-плеера.
@@ -221,6 +224,7 @@ class PlayerUiSettingsService {
     homeMyWaveV2Notifier.value = getHomeMyWaveV2();
     homeMyWaveShowCountNotifier.value = getHomeMyWaveShowCount();
     homeMyWaveYandexNotifier.value = getHomeMyWaveYandex();
+    homeVibeStyleNotifier.value = getHomeVibeStyle();
     final variant = getHomeMyWaveVariant();
     homeMyWaveVariantNotifier.value =
         (variant == 'v1' || variant == 'v3') ? variant : 'v2';
@@ -616,6 +620,11 @@ class PlayerUiSettingsService {
   Future<void> setHomeMyWaveV2(bool v) async {
     await initialize();
     await _prefs!.setBool(_keyHomeMyWaveV2, v);
+    if (v) {
+      // Виды главной взаимоисключающие: V_K Vibe выключаем.
+      await _prefs!.setBool(_keyHomeVibeStyle, false);
+      homeVibeStyleNotifier.value = false;
+    }
     homeMyWaveV2Notifier.value = v;
   }
 
@@ -631,11 +640,32 @@ class PlayerUiSettingsService {
   Future<void> setHomeMyWaveYandex(bool v) async {
     await initialize();
     await _prefs!.setBool(_keyHomeMyWaveYandex, v);
+    if (v) {
+      // Виды главной взаимоисключающие: V_K Vibe выключаем.
+      await _prefs!.setBool(_keyHomeVibeStyle, false);
+      homeVibeStyleNotifier.value = false;
+    }
     homeMyWaveYandexNotifier.value = v;
   }
 
   bool getHomeMyWaveYandex() =>
       _prefs?.getBool(_keyHomeMyWaveYandex) ?? true;
+
+  /// V_K Vibe — отдельный вид главной; при включении выключает
+  /// полноэкранную волну и V2 (два вида одновременно не активны).
+  Future<void> setHomeVibeStyle(bool v) async {
+    await initialize();
+    await _prefs!.setBool(_keyHomeVibeStyle, v);
+    if (v) {
+      await _prefs!.setBool(_keyHomeMyWaveYandex, false);
+      homeMyWaveYandexNotifier.value = false;
+      await _prefs!.setBool(_keyHomeMyWaveV2, false);
+      homeMyWaveV2Notifier.value = false;
+    }
+    homeVibeStyleNotifier.value = v;
+  }
+
+  bool getHomeVibeStyle() => _prefs?.getBool(_keyHomeVibeStyle) ?? false;
   Future<void> setHomeMyWaveVariant(String v) async {
     final safe = (v == 'v1' || v == 'v3') ? v : 'v2';
     await initialize();
@@ -675,6 +705,7 @@ class PlayerUiSettingsService {
   void dispose() {
     showStarRatingsNotifier.dispose();
     homeWaveCapsuleStyleNotifier.dispose();
+    homeVibeStyleNotifier.dispose();
     showMiniPlayerHeartNotifier.dispose();
     showMiniPlayerRepeatNotifier.dispose();
     showMiniPlayerShuffleNotifier.dispose();
