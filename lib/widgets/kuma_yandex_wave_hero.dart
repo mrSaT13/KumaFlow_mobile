@@ -76,6 +76,8 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   List<Color>? _coverPalette;
   String? _coverPaletteSongId;
   bool _preloadedWaveColors = false;
+  Timer? _trackMetaDebounce;
+  String? _trackMetaSongId;
 
   @override
   void initState() {
@@ -215,7 +217,11 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     if (cover.isEmpty) return;
     final cached = _coverPaletteCache[cover];
     if (cached != null) {
-      _coverPalette = cached;
+      if (mounted) {
+        setState(() => _coverPalette = cached);
+      } else {
+        _coverPalette = cached;
+      }
       return;
     }
     SubsonicService? subsonic;
@@ -416,7 +422,24 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   @override
   void dispose() {
     _catalogRetry?.cancel();
+    _trackMetaDebounce?.cancel();
     super.dispose();
+  }
+
+  /// Дебаунс метаданных трека: при быстром переключении не дёргаем LLM,
+  /// BPM-кэш и PaletteGenerator для каждого пропущенного трека — грузим
+  /// только тот, на котором пользователь остановился.
+  void _scheduleTrackMeta(Song? song, Color themeAccent) {
+    if (song == null) return;
+    if (_trackMetaSongId == song.id) return;
+    _trackMetaSongId = song.id;
+    _trackMetaDebounce?.cancel();
+    _trackMetaDebounce = Timer(const Duration(milliseconds: 240), () {
+      if (!mounted) return;
+      _loadBeat(song.id);
+      _maybeLoadComment(song);
+      _maybeLoadCoverPalette(song, themeAccent);
+    });
   }
 
   void _maybeLoadComment(Song? song) {
@@ -425,6 +448,9 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     _commentForId = song.id;
     _comment = '';
     _commentLoading = true;
+    if (mounted) {
+      setState(() {});
+    }
     final id = song.id;
     final genre = song.genre;
     // LLM берём у мозга, если он подключён (иначе локальный AI внутри сервиса).
@@ -529,9 +555,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
         final commentSong = (cur != null && (inWave || inWaveQueue))
             ? cur
             : (cur ?? (waveSongs.isNotEmpty ? waveSongs.first : null));
-        _maybeLoadComment(commentSong);
-        _maybeLoadCoverPalette(commentSong, themeAccent);
-        if (commentSong != null) _loadBeat(commentSong.id);
+        _scheduleTrackMeta(commentSong, themeAccent);
         final palette = _paletteForTrack(commentSong, widget.songs, themeAccent);
         final accent = palette.first;
         final isThisWavePlaying = isWavePlayingNow(
