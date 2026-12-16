@@ -83,8 +83,12 @@ extension PlayerSources on PlayerProvider {
         }
         return baseSource;
       }
-      // Try book file cache: extract itemId/fileId from path
-      if (song.path != null && song.path!.contains('/api/items/')) {
+      // Прямой URL книги: локальный ABS (/api/items/...) или стрим через
+      // мозг (/api/audiobooks/books/.../stream). Без этой ветки brain-URL
+      // проваливался в Subsonic-резолвер с id=abs_... и книга не играла.
+      if (song.path != null &&
+          (song.path!.startsWith('http://') ||
+              song.path!.startsWith('https://'))) {
         final baseSource = AudioSource.uri(Uri.parse(song.path!), tag: song.id);
         if (song.absStart != null && song.absEnd != null && song.absEnd! > song.absStart!) {
           return ClippingAudioSource(
@@ -355,6 +359,11 @@ extension PlayerSources on PlayerProvider {
           }
         } else if (cur.isLocal == true && cur.path != null) {
           playUrl = Uri.file(cur.path!).toString();
+        } else if (cur.id.startsWith('abs_') &&
+            cur.path != null &&
+            (cur.path!.startsWith('http://') ||
+                cur.path!.startsWith('https://'))) {
+          playUrl = cur.path!;
         } else {
           final offlinePath = _offlineService.getLocalPath(cur.queueKey) ??
               _offlineService.getLocalPath(cur.id);

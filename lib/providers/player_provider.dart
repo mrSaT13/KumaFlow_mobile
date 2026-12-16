@@ -309,6 +309,13 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Stream URL с учетом мульти-сервера (трек друга — URL его сервера).
   Future<String> resolvePlayUrl(Song song) async {    if (song.isLocal == true) return song.path ?? '';
+    // Книги (ABS локально или через мозг): path уже готовый URL стрима.
+    if (song.id.startsWith('abs_') &&
+        song.path != null &&
+        (song.path!.startsWith('http://') ||
+            song.path!.startsWith('https://'))) {
+      return song.path!;
+    }
     final offlinePath = _offlineService.getLocalPath(song.queueKey);
     if (offlinePath != null) return 'file://$offlinePath';
     final legacyOffline = _offlineService.getLocalPath(song.id);
@@ -1812,6 +1819,11 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
             final exists = await File(song.path!).exists().timeout(const Duration(seconds: 2), onTimeout: () => false);
             if (!exists) throw Exception('Local file not found: ${song.path}');
             playUrl = Uri.file(song.path!).toString();
+          } else if (song.id.startsWith('abs_') &&
+              song.path != null &&
+              (song.path!.startsWith('http://') ||
+                  song.path!.startsWith('https://'))) {
+            playUrl = song.path!;
           } else {
             final offlinePath = _offlineService.getLocalPath(song.queueKey) ??
                 _offlineService.getLocalPath(song.id);
