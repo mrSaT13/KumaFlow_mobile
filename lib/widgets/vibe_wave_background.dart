@@ -173,16 +173,17 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
   }
 
   void _applyTicker() {
-    // Плавный стоп: на паузе (или когда hero вне экрана / приложение в фоне)
-    // останавливаем тикер — анимация замирает и не тратит GPU/батарею.
-    final want = _visible && _appActive && widget.isPlaying;
+    // Тикер живёт, пока hero видим и приложение активно. На паузе он не
+    // останавливается, а _onTick переводит анимацию в медленный дрейф
+    // (0.22×) — фон плавно «дышит», но не замирает.
+    final want = _visible && _appActive;
     _stopTimer?.cancel();
     if (want) {
       if (_ticker == null) _ticker = createTicker(_onTick)..start();
       return;
     }
     _stopTimer = Timer(const Duration(milliseconds: 350), () {
-      if ((_visible && _appActive && widget.isPlaying) || !mounted) return;
+      if (_visible || _appActive || !mounted) return;
       _lastTick = null;
       _ticker?.stop();
       _ticker?.dispose();
@@ -204,11 +205,11 @@ class _VibeWaveBackgroundState extends State<VibeWaveBackground>
     if (dt < 0.048) return;
     _lastTick = elapsed;
     final active = _visible && _appActive;
-    final speed = (widget.isPlaying ? widget.speed : widget.speed * 0.6) * 2.5;
+    final speed = (widget.isPlaying ? widget.speed : widget.speed * 0.22) * 2.5;
     _time += dt.clamp(0.0, 0.05) * speed;
     final target = !active
         ? 0.04
-        : (widget.isPlaying ? widget.energy.clamp(0.0, 1.0) : 0.25);
+        : (widget.isPlaying ? widget.energy.clamp(0.0, 1.0) : 0.20);
     _energyShown += (target - _energyShown) * (dt * 3).clamp(0.0, 1.0);
     _frame.value++;
   }

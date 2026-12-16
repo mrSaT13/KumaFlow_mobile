@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:palette_generator/palette_generator.dart';
 import 'dart:async';
 
 import '../models/song.dart';
@@ -70,6 +71,9 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   Timer? _catalogRetry;
   int _catalogRetries = 0;
   bool _prefetching = false;
+  static final Map<String, Color> _coverAccentCache = {};
+  Color? _coverAccent;
+  String? _coverAccentSongId;
 
   @override
   void initState() {
@@ -113,6 +117,64 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
       return name.isEmpty ? 'Моя волна' : 'Моя волна по треку: $name';
     }
     return raw;
+  }
+
+  void _maybeLoadCoverAccent(Song? song) {
+    if (song == null) return;
+    if (_coverAccentSongId == song.id) return;
+    _coverAccentSongId = song.id;
+    _coverAccent = null;
+    final cover = (song.coverArt ?? '').trim();
+    if (cover.isEmpty) return;
+    final cached = _coverAccentCache[cover];
+    if (cached != null) {
+      _coverAccent = cached;
+      return;
+    }
+    SubsonicService? subsonic;
+    try {
+      subsonic = Provider.of<SubsonicService>(context, listen: false);
+    } catch (_) {
+      return;
+    }
+    final url = subsonic.getCoverArtUrl(cover, size: 200);
+    if (url.isEmpty) return;
+    final songId = song.id;
+    unawaited(() async {
+      try {
+        final palette = await PaletteGenerator.fromImageProvider(
+          NetworkImage(url),
+          size: const Size(48, 48),
+          maximumColorCount: 8,
+        ).timeout(const Duration(seconds: 6));
+        final c =
+            palette.vibrantColor?.color ?? palette.dominantColor?.color;
+        if (c == null) return;
+        _coverAccentCache[cover] = c;
+        if (_coverAccentCache.length > 60) {
+          _coverAccentCache.remove(_coverAccentCache.keys.first);
+        }
+        if (!mounted || _coverAccentSongId != songId) return;
+        setState(() => _coverAccent = c);
+      } catch (_) {}
+    }());
+  }
+
+  /// Цвет волны под текущий трек:
+  /// 1) акцент из обложки (PaletteGenerator), если удалось достать;
+  /// 2) цвет жанра из словаря волны;
+  /// 3) детерминированный «рандом» по id трека, слегка подтянутый
+  ///    к акцентному цвету темы (похожий соседний оттенок).
+  Color _accentForTrack(Song? cur, List<Song> fallback, Color themeAccent) {
+    if (cur != null) {
+      if (_coverAccent != null) return _coverAccent!;
+      final g = (cur.genre ?? '').trim();
+      if (g.isNotEmpty) return waveGenreColor(g);
+      final h = (cur.id.hashCode.abs() % 360).toDouble();
+      final base = HSLColor.fromAHSL(1, h, 0.62, 0.54).toColor();
+      return Color.lerp(base, themeAccent, 0.18)!;
+    }
+    return _accentFor(fallback);
   }
 
   @override
@@ -315,7 +377,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = _accentFor(widget.songs);
+    final themeAccent = Theme.of(context).colorScheme.primary;
     final size = MediaQuery.of(context).size;
     final isLandscape = size.width > size.height;
     // Полноэкранный hero: на всю ширину, высота — большая часть экрана.
@@ -354,7 +416,9 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
             ? cur
             : (cur ?? (waveSongs.isNotEmpty ? waveSongs.first : null));
         _maybeLoadComment(commentSong);
+        _maybeLoadCoverAccent(commentSong);
         if (commentSong != null) _loadBeat(commentSong.id);
+        final accent = _accentForTrack(commentSong, widget.songs, themeAccent);
         final isThisWavePlaying = isWavePlayingNow(
           isPlaying: player.isPlaying,
           currentSongId: cur?.id,
@@ -421,21 +485,11 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           ]);
         }
 
-        return ShaderMask(
-          // Мягко растворяем нижнюю кромку hero в фоне страницы — без
-          // резкой линии на переходе к секциям ниже.
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.white, Colors.white, Colors.transparent],
-            stops: [0.0, 0.94, 1.0],
-          ).createShader(rect),
-          child: Container(
+        return Container(
           margin: EdgeInsets.zero,
           height: cardHeight,
           clipBehavior: Clip.antiAlias,
-          decoration: const BoxDecoration(color: Color(0xFF0B0B12)),
+          decoration: const BoxDecoration(color: Color(0xFF000000)),
           child: Stack(
             children: [
               // Живой blob-фон (V3/шейдер), v1 — статичный градиент.
@@ -497,6 +551,25 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                         Colors.black.withValues(alpha: 0.62),
                       ],
                       stops: const [0, 0.45, 1],
+                    ),
+                  ),
+                ),
+              ),
+              // Мягкий переход в чёрный фон страницы у нижней кромки —
+              // дешёвый градиент вместо дорогого ShaderMask (он тормозил).
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 44,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x00000000), Color(0xFF000000)],
+                      ),
                     ),
                   ),
                 ),
@@ -874,7 +947,6 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                 ),
               ],
             ],
-          ),
           ),
         );
       },
@@ -1317,9 +1389,8 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                   // Стеклянная капсула: мягкий градиент, блик и тонкая грань.
                   // Positioned.fill — чтобы фон гарантированно растянулся на
                   // весь размер Stack (DecoratedBox без child схлопывается в 0).
-                  // Прозрачная стеклянная капсула: сквозь неё видно волну.
-                  // Тонированный полупрозрачный градиент + тонкая светлая
-                  // грань и мягкий блик, без тяжёлых непрозрачных заливок.
+                  // Плотная градиентная капсула как в бекапе: цвет виден
+                  // чётко, без сильной прозрачности и без тени поверх текста.
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -1328,15 +1399,15 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Color.lerp(item.c1, Colors.white, 0.20)!
-                                .withValues(alpha: 0.34),
-                            item.c1.withValues(alpha: 0.26),
-                            item.c2.withValues(alpha: 0.20),
+                            Color.lerp(item.c1, Colors.white, 0.28)!,
+                            item.c1,
+                            Color.lerp(item.c1, item.c2, 0.72)!,
+                            Color.lerp(item.c2, Colors.black, 0.32)!,
                           ],
-                          stops: const [0.0, 0.48, 1.0],
+                          stops: const [0.0, 0.38, 0.76, 1.0],
                         ),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.34),
+                          color: Colors.white.withValues(alpha: 0.22),
                           width: 1.2,
                         ),
                       ),
@@ -1354,6 +1425,28 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                             Colors.white.withValues(alpha: 0.0),
                           ],
                           stops: const [0.0, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Цветовой индикатор капсулы (маленькая точка-огонёк).
+                  Positioned(
+                    top: diam * 0.10,
+                    right: diam * 0.12,
+                    child: Container(
+                      width: (diam * 0.105).clamp(8.0, 12.0),
+                      height: (diam * 0.105).clamp(8.0, 12.0),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
+                            Color.lerp(item.c2, Colors.white, 0.55)!,
+                            item.c1,
+                          ],
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.75),
+                          width: 1.2,
                         ),
                       ),
                     ),
