@@ -93,6 +93,11 @@ class _MainScreenState extends State<MainScreen> {
     } catch (_) {}
   }
 
+  bool get _absVisible {
+    final abs = AudiobookshelfService();
+    return abs.enabled || abs.isConfigured;
+  }
+
   List<Widget> get _screens {
     final base = <Widget>[
       const HomeScreen(),
@@ -100,7 +105,7 @@ class _MainScreenState extends State<MainScreen> {
       const SearchScreen(),
       const MixesScreen(),
     ];
-    if (AudiobookshelfService().enabled) {
+    if (_absVisible) {
       base.add(const AudiobookshelfScreen());
     }
     base.add(const SettingsScreen());
@@ -108,13 +113,14 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   int get _settingsIndex => _screens.length - 1;
-  int get _absIndex =>
-      AudiobookshelfService().enabled ? _screens.length - 2 : -1;
+  int get _absIndex => _absVisible ? _screens.length - 2 : -1;
 
   void _onAbsToggled() {
     if (!mounted) return;
-    final max = _screens.length - 1;
-    if (_currentIndex > max) setState(() => _currentIndex = max);
+    setState(() {
+      final max = _screens.length - 1;
+      if (_currentIndex > max) _currentIndex = max;
+    });
   }
 
   /// Бесшовный возврат сети: сбрасываем залипший серверный флаг и тихо
@@ -232,6 +238,7 @@ class _MainScreenState extends State<MainScreen> {
   void dispose() {
     _remoteToastTimer?.cancel();
     AudiobookshelfService().enabledNotifier.removeListener(_onAbsToggled);
+    AudiobookshelfService().availableNotifier.removeListener(_onAbsToggled);
     try {
       _noticePlayer?.userNotice.removeListener(_onPlayerNotice);
     } catch (_) {}
@@ -247,6 +254,14 @@ class _MainScreenState extends State<MainScreen> {
 
     _checkTvMode();
     AudiobookshelfService().enabledNotifier.addListener(_onAbsToggled);
+    AudiobookshelfService().availableNotifier.addListener(_onAbsToggled);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final abs = AudiobookshelfService();
+        await abs.initialize();
+        await abs.refreshBrainAvailability(force: true);
+      } catch (_) {}
+    });
     try {
       _noticePlayer = Provider.of<PlayerProvider>(context, listen: false);
       _noticePlayer!.userNotice.addListener(_onPlayerNotice);
@@ -907,7 +922,7 @@ class _MainScreenState extends State<MainScreen> {
         activeIcon: Icons.graphic_eq_rounded,
         label: l10n.mixtapes,
       ),
-      if (AudiobookshelfService().enabled)
+      if (_absVisible)
         (
           icon: Icons.menu_book_outlined,
           activeIcon: Icons.menu_book_rounded,
@@ -1090,7 +1105,7 @@ class _MainScreenState extends State<MainScreen> {
               activeIcon: const Icon(Icons.graphic_eq_rounded),
               label: l10n.mixtapes,
             ),
-            if (AudiobookshelfService().enabled)
+            if (_absVisible)
               const BottomNavigationBarItem(
                 icon: Icon(Icons.menu_book_outlined),
                 activeIcon: Icon(Icons.menu_book_rounded),

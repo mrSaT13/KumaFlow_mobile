@@ -76,7 +76,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    final abs = AudiobookshelfService();
+    abs.availableNotifier.addListener(_onAbsAvailability);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await abs.initialize();
+        await abs.refreshBrainAvailability(force: true);
+      } catch (_) {}
+    });
+  }
+
+  void _onAbsAvailability() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    AudiobookshelfService().availableNotifier.removeListener(_onAbsAvailability);
     _artistsSearchTimer?.cancel();
     _artistsQueryController.dispose();
     super.dispose();
@@ -474,7 +492,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       icon: CupertinoIcons.book_fill,
                       iconColor: const Color(0xFF5856D6),
                       title: 'Книги',
-                      subtitle: 'Audiobookshelf',
+                      subtitle: AudiobookshelfService().isBrainMode
+                          ? 'KumaFlow Brain'
+                          : 'Audiobookshelf',
                       isGradient: false,
                       onTap: () => _navigate(context, const AudiobookshelfScreen()),
                     ),
