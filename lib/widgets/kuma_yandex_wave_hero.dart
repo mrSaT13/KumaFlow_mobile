@@ -348,6 +348,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           for (final c in _cards.take(16))
             _ArcBubble(
               title: c.title,
+              iconCode: c.icon,
               c1: _hslColor(c.paletteFrom, 220),
               c2: _hslColor(c.paletteTo, 268),
               busy: _busyCard == c.id,
@@ -698,15 +699,23 @@ Color _hslColor(String raw, double fallbackHue) {
 const Map<String, IconData> _capsuleIcons = {
   'счаст': Icons.wb_sunny_rounded,
   'радост': Icons.celebration_rounded,
+  'праздн': Icons.celebration_rounded,
+  'вечерин': Icons.celebration_rounded,
   'весн': Icons.local_florist_rounded,
   'груст': Icons.umbrella_rounded,
   'печал': Icons.water_drop_rounded,
+  'меланхол': Icons.water_drop_rounded,
   'дожд': Icons.umbrella_rounded,
+  'агресс': Icons.whatshot_rounded,
   'спокой': Icons.nightlight_round,
   'тих': Icons.spa_rounded,
+  'медит': Icons.self_improvement_rounded,
+  'сон': Icons.bedtime_rounded,
   'энерг': Icons.bolt_rounded,
   'бодр': Icons.local_fire_department_rounded,
   'танц': Icons.music_note_rounded,
+  'тренир': Icons.fitness_center_rounded,
+  'прогул': Icons.directions_walk_rounded,
   'любов': Icons.favorite_rounded,
   'дорог': Icons.directions_car_rounded,
   'путь': Icons.route_rounded,
@@ -719,12 +728,32 @@ const Map<String, IconData> _capsuleIcons = {
   'работ': Icons.center_focus_strong_rounded,
   'фокус': Icons.headphones_rounded,
   'волна': Icons.waves_rounded,
+  'instant': Icons.shuffle_rounded,
+  'популяр': Icons.trending_up_rounded,
+  'слушают': Icons.groups_rounded,
+  'открыт': Icons.explore_rounded,
+  'забыт': Icons.history_rounded,
 };
 
-IconData _capsuleIconFor(String title) {
+const Map<String, IconData> _capsuleCodeIcons = {
+  'wave': Icons.waves_rounded,
+  'target': Icons.shuffle_rounded,
+  'mood': Icons.mood_rounded,
+  'activity': Icons.self_improvement_rounded,
+  'trend': Icons.trending_up_rounded,
+  'globe': Icons.public_rounded,
+  'disc': Icons.album_rounded,
+  'clock': Icons.history_rounded,
+};
+
+IconData _capsuleIconFor(String title, {String? iconCode}) {
   final t = title.toLowerCase();
   for (final e in _capsuleIcons.entries) {
     if (t.contains(e.key)) return e.value;
+  }
+  final code = (iconCode ?? '').trim().toLowerCase();
+  if (code.isNotEmpty && _capsuleCodeIcons.containsKey(code)) {
+    return _capsuleCodeIcons[code]!;
   }
   return Icons.graphic_eq_rounded;
 }
@@ -734,12 +763,14 @@ IconData _capsuleIconFor(String title) {
 /// крайние ниже и мягко уходят за край экрана.
 class _ArcBubble {
   final String title;
+  final String? iconCode;
   final Color c1;
   final Color c2;
   final VoidCallback onTap;
   final bool busy;
   const _ArcBubble({
     required this.title,
+    this.iconCode,
     required this.c1,
     required this.c2,
     required this.onTap,
@@ -774,7 +805,8 @@ class _WaveArcCardsState extends State<_WaveArcCards>
   double _slot = 0;
   int _lastCount = 0;
 
-  IconData _iconFor(String title) => _capsuleIconFor(title);
+  IconData _iconFor(String title, {String? iconCode}) =>
+      _capsuleIconFor(title, iconCode: iconCode);
 
   @override
   void initState() {
@@ -854,7 +886,9 @@ class _WaveArcCardsState extends State<_WaveArcCards>
         if (!_initialized || _lastCount != n) {
           _initialized = true;
           _lastCount = n;
-          _offset = ((n - 1) ~/ 2) * _slot;
+          // Стартовый вид как в референсе: в центре «Грустное», слева
+          // «Счастливое», справа «Энергичное» (третья карточка каталога).
+          _offset = (n > 2 ? 2 : 0) * _slot;
           _anim.stop();
         }
 
@@ -936,7 +970,7 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                     right: 0,
                     child: Center(
                       child: Icon(
-                        _iconFor(item.title),
+                        _iconFor(item.title, iconCode: item.iconCode),
                         size: diam * 0.24,
                         color: Colors.white.withValues(alpha: 0.95),
                         shadows: const [
@@ -1102,7 +1136,7 @@ class _WaveLinearCards extends StatelessWidget {
                     top: 10,
                     right: 10,
                     child: Icon(
-                      _capsuleIconFor(item.title),
+                      _capsuleIconFor(item.title, iconCode: item.iconCode),
                       size: 18,
                       color: Colors.white.withValues(alpha: 0.88),
                       shadows: const [
