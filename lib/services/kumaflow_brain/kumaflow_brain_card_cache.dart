@@ -21,7 +21,9 @@ class BrainCardCache {
   BrainCardCache._();
   static final BrainCardCache instance = BrainCardCache._();
 
-  static const String _prefix = 'brain_card_queue_v1_';
+  // v2: старые кэши (v1) могли содержать неполные очереди из-за короткого
+  // таймаута резолвера — сбрасываем их.
+  static const String _prefix = 'brain_card_queue_v2_';
 
   String _key(String cardId) => '$_prefix${Uri.encodeComponent(cardId)}';
 
@@ -56,7 +58,7 @@ class BrainCardCache {
 
   Future<bool> isFresh(String cardId) async {
     final e = await read(cardId);
-    return e != null && e.isFresh;
+    return e != null && e.isFresh && e.songs.length >= 5;
   }
 
   Future<void> write(String cardId, List<Song> songs) async {

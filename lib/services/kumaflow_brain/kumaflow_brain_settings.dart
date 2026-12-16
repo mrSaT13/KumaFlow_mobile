@@ -9,6 +9,7 @@ import 'kumaflow_brain_options.dart';
 class KumaFlowBrainSettings extends ChangeNotifier {
   static const _kEnabled = 'brain_enabled';
   static const _kBaseUrl = 'brain_base_url';
+  static const _kBaseUrlAlt = 'brain_base_url_alt';
   static const _kToken = 'brain_api_token';
   static const _kUserId = 'brain_user_id';
   static const _kUsername = 'brain_username';
@@ -25,6 +26,7 @@ class KumaFlowBrainSettings extends ChangeNotifier {
 
   bool _enabled = false;
   String _baseUrl = '';
+  String _baseUrlAlt = '';
   String _apiToken = '';
   String _userId = '';
   String _username = '';
@@ -42,6 +44,7 @@ class KumaFlowBrainSettings extends ChangeNotifier {
 
   bool get enabled => _enabled;
   String get baseUrl => _baseUrl;
+  String get baseUrlAlt => _baseUrlAlt;
   String get apiToken => _apiToken;
   String get userId => _userId;
   String get username => _username;
@@ -109,10 +112,28 @@ class KumaFlowBrainSettings extends ChangeNotifier {
     return u;
   }
 
+  String get normalizedBaseUrlAlt {
+    var u = _baseUrlAlt.trim();
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    return u;
+  }
+
+  /// Все адреса мозга: основной + дополнительный (без дублей/пустых).
+  List<String> get baseUrls {
+    final out = <String>[];
+    for (final u in [normalizedBaseUrl, normalizedBaseUrlAlt]) {
+      if (u.isNotEmpty && !out.contains(u)) out.add(u);
+    }
+    return out;
+  }
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     _enabled = p.getBool(_kEnabled) ?? false;
     _baseUrl = p.getString(_kBaseUrl) ?? '';
+    _baseUrlAlt = p.getString(_kBaseUrlAlt) ?? '';
     _apiToken = p.getString(_kToken) ?? '';
     _userId = p.getString(_kUserId) ?? '';
     _username = p.getString(_kUsername) ?? '';
@@ -145,6 +166,38 @@ class KumaFlowBrainSettings extends ChangeNotifier {
     _baseUrl = v.trim();
     final p = await SharedPreferences.getInstance();
     await p.setString(_kBaseUrl, _baseUrl);
+    notifyListeners();
+  }
+
+  Future<void> setBaseUrlAlt(String v) async {
+    _baseUrlAlt = v.trim();
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kBaseUrlAlt, _baseUrlAlt);
+    notifyListeners();
+  }
+
+  /// Мозг сам переключился на рабочий адрес: делаем его основным, старый —
+  /// запасным (чтобы оба сохранялись и failover работал в обе стороны).
+  Future<void> promoteBaseUrl(String working) async {
+    final w = working.trim();
+    if (w.isEmpty) return;
+    String norm(String s) {
+      var u = s.trim();
+      while (u.endsWith('/')) {
+        u = u.substring(0, u.length - 1);
+      }
+      return u;
+    }
+
+    final cur = norm(_baseUrl);
+    final curAlt = norm(_baseUrlAlt);
+    final ww = norm(w);
+    if (ww == cur) return;
+    _baseUrl = ww;
+    _baseUrlAlt = cur.isNotEmpty && cur != ww ? cur : curAlt;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kBaseUrl, _baseUrl);
+    await p.setString(_kBaseUrlAlt, _baseUrlAlt);
     notifyListeners();
   }
 

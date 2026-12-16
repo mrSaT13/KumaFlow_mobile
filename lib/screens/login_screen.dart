@@ -174,7 +174,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await s.setBaseUrl(normUrl);
       await s.setApiToken(_brainTokenController.text.trim());
       final c = KumaFlowBrainClient(s.normalizedBaseUrl,
-          authToken: s.apiToken);
+          baseUrls: s.baseUrls, authToken: s.apiToken);
       final ok = await c.ping().timeout(const Duration(seconds: 8));
       if (!ok) {
         throw KumaFlowBrainException('сервер не ответил: $url');

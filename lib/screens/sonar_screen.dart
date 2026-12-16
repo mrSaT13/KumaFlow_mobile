@@ -107,8 +107,10 @@ class _SonarScreenState extends State<SonarScreen>
       }
       final client = bridge.client;
       if (client == null) throw StateError('no client');
+      // /api/sonar/ считает coverage по всей библиотеке — на VPN/большой
+      // базе может отвечать дольше 8с, не обрываем раньше времени.
       final st =
-          await client.sonarStatus().timeout(const Duration(seconds: 8));
+          await client.sonarStatus().timeout(const Duration(seconds: 40));
       if (!mounted) return;
       final enabled = st['enabled'] == true;
       // Покрытие отпечатками: включили тумблер, но enroll не снят —
@@ -305,7 +307,7 @@ class _SonarScreenState extends State<SonarScreen>
       if (client == null) throw StateError('KumaFlow Brain выключен');
       final res = await client
           .sonarRecognize(bytes, filename: 'query.wav')
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 65));
       final m = res['match'];
       if (m is! Map) {
         if (!mounted) return;

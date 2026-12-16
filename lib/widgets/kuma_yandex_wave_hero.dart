@@ -201,10 +201,13 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
             final resolved = await KumaFlowBrainWaveResolver(subsonic)
                 .resolve(tracks, maxTracks: 30);
             final songs = resolved.found.map((r) => r.song).toList();
-            if (songs.isNotEmpty) {
+            if (songs.length >= 5) {
               await BrainCardCache.instance.write(card.id, songs);
               debugPrint(
                   '[Cards] prefetched "${card.title}" -> ${songs.length}');
+            } else {
+              debugPrint('[Cards] prefetch "${card.title}" -> '
+                  '${songs.length} (too few, not cached)');
             }
           }
         } catch (e) {
@@ -336,8 +339,12 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
         final cur = player.currentSong;
         final waveSongs = widget.songs;
         final inWave = cur != null && waveSongs.any((s) => s.id == cur.id);
-        final commentSong = (inWave ? cur : null) ??
-            (waveSongs.isNotEmpty ? waveSongs.first : null);
+        // Комментарий/бит — под реально играющий трек, если это волна
+        // (включая капсульную очередь с «Моя волна»), а не под первый трек hero.
+        final inWaveQueue = isWavePlaylistName(player.currentQueueName);
+        final commentSong = (cur != null && (inWave || inWaveQueue))
+            ? cur
+            : (cur ?? (waveSongs.isNotEmpty ? waveSongs.first : null));
         _maybeLoadComment(commentSong);
         if (commentSong != null) _loadBeat(commentSong.id);
         final isThisWavePlaying = isWavePlayingNow(
@@ -1288,37 +1295,43 @@ class _WaveArcCardsState extends State<_WaveArcCards>
                 clipBehavior: Clip.none,
                 children: [
                   // Стеклянная капсула: мягкий градиент, блик и тонкая грань.
-                  Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color.lerp(item.c1, Colors.white, 0.28)!,
-                          item.c1,
-                          Color.lerp(item.c1, item.c2, 0.70)!,
-                          Color.lerp(item.c2, Colors.black, 0.30)!,
+                  // Positioned.fill — чтобы фон гарантированно растянулся на
+                  // весь размер Stack (DecoratedBox без child схлопывается в 0).
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(item.c1, Colors.white, 0.28)!,
+                            item.c1,
+                            Color.lerp(item.c1, item.c2, 0.70)!,
+                            Color.lerp(item.c2, Colors.black, 0.30)!,
+                          ],
+                          stops: const [0.0, 0.38, 0.76, 1.0],
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          width: 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.32),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
+                          ),
+                          BoxShadow(
+                            color: item.c1.withValues(alpha: 0.18),
+                            blurRadius: 18,
+                            offset: const Offset(0, 4),
+                          ),
                         ],
-                        stops: const [0.0, 0.38, 0.76, 1.0],
                       ),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        width: 1,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.32),
-                          blurRadius: 14,
-                          offset: const Offset(0, 6),
-                        ),
-                        BoxShadow(
-                          color: item.c1.withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
                     ),
+                  ),
+                  Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,

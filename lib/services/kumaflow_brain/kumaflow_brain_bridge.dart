@@ -606,11 +606,21 @@ class KumaFlowBrainBridge extends ChangeNotifier {
   }
 
   void _onSettingsChanged() {
-    final key = '${settings.normalizedBaseUrl}|${settings.userId}|${settings.apiToken}';
+    final key =
+        '${settings.baseUrls.join(',')}|${settings.userId}|${settings.apiToken}';
     if (key != _clientKey) {
       _clientKey = key;
       _client = settings.isActive
-          ? KumaFlowBrainClient(settings.normalizedBaseUrl, authToken: settings.apiToken)
+          ? KumaFlowBrainClient(
+              settings.normalizedBaseUrl,
+              baseUrls: settings.baseUrls,
+              authToken: settings.apiToken,
+              onBaseUrlChanged: (working) {
+                if (working != settings.normalizedBaseUrl) {
+                  unawaited(settings.promoteBaseUrl(working));
+                }
+              },
+            )
           : null;
       _pendingExcludeIds.clear();
       _failCount = 0;
@@ -1582,7 +1592,7 @@ class KumaFlowBrainBridge extends ChangeNotifier {
         if ((ratingsDelta ?? _ratingsDelta).isNotEmpty) _ratingsDelta.clear();
         tracks = KumaFlowBrainMapper.parseWaveTracks(res);
         debugPrint('[Brain] waveContinue card=$effCardId ok '
-            'tracks=${tracks.length} keys=${res.keys.take(8).toList()}');
+            'tracks=${tracks.length} base=${c.activeBaseUrl}');
       } on KumaFlowBrainSkipped catch (e) {
         // Шлюз закрылся между проверкой и запросом: тихий пропуск.
         debugPrint('[Brain] waveContinue card=$effCardId skipped: $e');

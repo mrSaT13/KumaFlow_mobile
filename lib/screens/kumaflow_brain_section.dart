@@ -76,6 +76,7 @@ class _BrainStatRow extends StatelessWidget {
 
 class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
   late final TextEditingController _urlCtrl;
+  late final TextEditingController _urlAltCtrl;
   late final TextEditingController _tokenCtrl;
   late final TextEditingController _userCtrl;
   late final TextEditingController _passCtrl;
@@ -87,6 +88,7 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
     super.initState();
     final s = Provider.of<KumaFlowBrainSettings>(context, listen: false);
     _urlCtrl = TextEditingController(text: s.baseUrl);
+    _urlAltCtrl = TextEditingController(text: s.baseUrlAlt);
     _tokenCtrl = TextEditingController(text: s.apiToken);
     _userCtrl = TextEditingController(text: s.username);
     _passCtrl = TextEditingController();
@@ -105,6 +107,7 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
   @override
   void dispose() {
     _urlCtrl.dispose();
+    _urlAltCtrl.dispose();
     _tokenCtrl.dispose();
     _userCtrl.dispose();
     _passCtrl.dispose();
@@ -162,6 +165,25 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
             keyboardType: TextInputType.url,
             onSubmitted: (v) => settings.setBaseUrl(v),
           ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _urlAltCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Доп. URL KumaFlow Brain (резервный, необязательно)',
+              hintText: 'напр. http://100.72.1.90:3030',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            keyboardType: TextInputType.url,
+            onSubmitted: (v) => settings.setBaseUrlAlt(v),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              'Если основной адрес недоступен — приложение само переключится на резервный и запомнит рабочий.',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
           if (settings.isDockerHostname)
             const Padding(
               padding: EdgeInsets.only(top: 6),
@@ -191,13 +213,16 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
                       ? null
                       : () async {
                           await settings.setBaseUrl(_urlCtrl.text);
+                          await settings.setBaseUrlAlt(_urlAltCtrl.text);
                           await settings.setApiToken(_tokenCtrl.text);
                           setState(() {
                             _busy = true;
                             _status = 'Проверка…';
                           });
                           try {
-                            final c = KumaFlowBrainClient(settings.normalizedBaseUrl,
+                            final c = KumaFlowBrainClient(
+                                settings.normalizedBaseUrl,
+                                baseUrls: settings.baseUrls,
                                 authToken: settings.apiToken);
                             final ok = await c.ping();
                             if (mounted) {
@@ -221,6 +246,7 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
                       ? null
                       : () async {
                           await settings.setBaseUrl(_urlCtrl.text);
+                          await settings.setBaseUrlAlt(_urlAltCtrl.text);
                           setState(() {
                             _busy = true;
                             _status = 'Синхронизация…';
@@ -272,6 +298,7 @@ class _KumaFlowBrainSectionState extends State<KumaFlowBrainSection> {
                       ? null
                       : () async {
                           await settings.setBaseUrl(_urlCtrl.text);
+                          await settings.setBaseUrlAlt(_urlAltCtrl.text);
                           await settings.setApiToken(_tokenCtrl.text);
                           final u = _userCtrl.text.trim();
                           var p = _passCtrl.text;

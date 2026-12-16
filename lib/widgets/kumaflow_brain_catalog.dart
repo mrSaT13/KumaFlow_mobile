@@ -44,7 +44,7 @@ Future<bool> launchBrainCatalogCard(
   // Кеш: повторный тап играет мгновенно (и офлайн), без запроса к мозгу.
   if (card.id.isNotEmpty) {
     final cached = await BrainCardCache.instance.read(card.id);
-    if (cached != null && cached.songs.isNotEmpty) {
+    if (cached != null && cached.songs.length >= 5) {
       final ageMin =
           (DateTime.now().millisecondsSinceEpoch - cached.atMs) ~/ 60000;
       debugPrint('[Cards] cache hit "${card.title}" '
@@ -104,7 +104,7 @@ Future<bool> launchBrainCatalogCard(
     }
     await clearWaveSeed();
     await saveWaveContext(songs.map((s) => s.id).toList(), card.title, 'brain');
-    if (card.id.isNotEmpty) {
+    if (card.id.isNotEmpty && songs.length >= 5) {
       await BrainCardCache.instance.write(card.id, songs);
     }
     // Имя очереди с «Моя волна», чтобы hero и мини-плеер опознавали

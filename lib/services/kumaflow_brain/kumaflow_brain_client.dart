@@ -1,5 +1,23 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'brain_http_gate.dart';
+
+String _cleanBrainBase(String raw) {
+  var u = raw.trim();
+  while (u.endsWith('/')) {
+    u = u.substring(0, u.length - 1);
+  }
+  return u;
+}
+
+List<String> _mergeBrainBases(String primary, List<String> extra) {
+  final out = <String>[];
+  for (final raw in [primary, ...extra]) {
+    final u = _cleanBrainBase(raw);
+    if (u.isNotEmpty && !out.contains(u)) out.add(u);
+  }
+  return out;
+}
 
 class KumaFlowBrainException implements Exception {
   final String message;
@@ -18,12 +36,22 @@ class KumaFlowBrainException implements Exception {
 class KumaFlowBrainClient {
   final String baseUrl;
   final String? authToken;
+  /// Мозг умеет несколько адресов (LAN / VPN / внешний): при недоступности
+  /// основного запрос сам уходит на запасной, а рабочий становится активным.
+  final void Function(String workingBaseUrl)? onBaseUrlChanged;
+  final List<String> _bases;
   final Dio _dio;
+  String _activeBase;
 
-  KumaFlowBrainClient(this.baseUrl, {Dio? dio, this.authToken})
-      : _dio = dio ??
+  KumaFlowBrainClient(this.baseUrl,
+      {List<String> baseUrls = const [],
+      Dio? dio,
+      this.authToken,
+      this.onBaseUrlChanged})
+      : _bases = _mergeBrainBases(baseUrl, baseUrls),
+        _activeBase = _cleanBrainBase(baseUrl),
+        _dio = dio ??
             Dio(BaseOptions(
-              baseUrl: baseUrl,
               connectTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 15),
               sendTimeout: const Duration(seconds: 15),
@@ -34,70 +62,76 @@ class KumaFlowBrainClient {
               },
             ));
 
-  String get _b => baseUrl.endsWith('/')
-      ? baseUrl.substring(0, baseUrl.length - 1)
-      : baseUrl;
+  String get activeBaseUrl => _b;
+  String get _b => _activeBase.isNotEmpty
+      ? _activeBase
+      : (_bases.isNotEmpty ? _bases.first : _cleanBrainBase(baseUrl));
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Object? data,
+    Map<String, dynamic>? query,
+    Duration? receiveTimeout,
+  }) async {
+    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
+    final primary = _b;
+    final ordered = <String>[
+      if (primary.isNotEmpty) primary,
+      ..._bases.where((u) => u != primary),
+    ];
+    if (ordered.isEmpty) {
+      throw KumaFlowBrainException('Не задан адрес KumaFlow Brain', null);
+    }
+    DioException? last;
+    for (var i = 0; i < ordered.length; i++) {
+      final base = ordered[i];
+      try {
+        final r = await _dio.request('$base$path',
+            data: data,
+            queryParameters: query,
+            options: Options(
+              method: method,
+              receiveTimeout: receiveTimeout,
+            ));
+        if (base != _activeBase) {
+          _activeBase = base;
+          debugPrint('[Brain] base URL switched -> $base');
+          onBaseUrlChanged?.call(base);
+        }
+        BrainHttpGate.instance.noteSuccess();
+        return _asMap(r.data);
+      } on DioException catch (e) {
+        last = e;
+        if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
+        final status = e.response?.statusCode ?? 0;
+        final retryable = e.response == null || status >= 500;
+        if (retryable && i < ordered.length - 1) continue;
+        throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
+      }
+    }
+    throw KumaFlowBrainException(
+        _dioMsg(last ?? DioException(requestOptions: RequestOptions(path: path))),
+        last?.response?.statusCode);
+  }
 
   Future<Map<String, dynamic>> _get(String path,
-      [Map<String, dynamic>? query, Duration? receiveTimeout]) async {
-    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
-    try {
-      final r = await _dio.get('$_b$path',
-          queryParameters: query,
-          options: receiveTimeout == null
-              ? null
-              : Options(receiveTimeout: receiveTimeout));
-      final map = _asMap(r.data);
-      BrainHttpGate.instance.noteSuccess();
-      return map;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
-    }
+      [Map<String, dynamic>? query, Duration? receiveTimeout]) {
+    return _send('GET', path, query: query, receiveTimeout: receiveTimeout);
   }
 
   Future<Map<String, dynamic>> _post(String path, [Object? body,
-      Duration? receiveTimeout]) async {
-    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
-    try {
-      final r = await _dio.post('$_b$path',
-          data: body ?? {},
-          options: receiveTimeout == null
-              ? null
-              : Options(receiveTimeout: receiveTimeout));
-      final map = _asMap(r.data);
-      BrainHttpGate.instance.noteSuccess();
-      return map;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
-    }
+      Duration? receiveTimeout]) {
+    return _send('POST', path,
+        data: body ?? {}, receiveTimeout: receiveTimeout);
   }
 
-  Future<Map<String, dynamic>> _delete(String path) async {
-    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
-    try {
-      final r = await _dio.delete('$_b$path');
-      final map = _asMap(r.data);
-      BrainHttpGate.instance.noteSuccess();
-      return map;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
-    }
+  Future<Map<String, dynamic>> _delete(String path, [Object? body]) {
+    return _send('DELETE', path, data: body);
   }
 
-  Future<Map<String, dynamic>> _put(String path, [Object? body]) async {
-    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
-    try {
-      final r = await _dio.put('$_b$path', data: body ?? {});
-      final map = _asMap(r.data);
-      BrainHttpGate.instance.noteSuccess();
-      return map;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
-    }
+  Future<Map<String, dynamic>> _put(String path, [Object? body]) {
+    return _send('PUT', path, data: body ?? {});
   }
 
   Map<String, dynamic> _asMap(dynamic data) {
@@ -129,14 +163,9 @@ class KumaFlowBrainClient {
   /// Быстрая проверка доступности (docs всегда есть).
   Future<bool> ping() async {
     try {
-      if (!BrainHttpGate.instance.tryEnter()) return false;
-      final r = await _dio.get('$_b/api/docs',
-          options: Options(receiveTimeout: const Duration(seconds: 5)));
-      BrainHttpGate.instance.noteSuccess();
-      return (r.statusCode ?? 500) < 500;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      return false;
+      await _send('GET', '/api/docs',
+          receiveTimeout: const Duration(seconds: 5));
+      return true;
     } catch (_) {
       return false;
     }
@@ -226,23 +255,14 @@ class KumaFlowBrainClient {
     String? username,
     required String artistName,
     String? artistExternalId,
-  }) async {
-    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
-    try {
-      final r = await _dio.delete('$_b/api/library-sync/subscriptions', data: {
-        if (userId != null && userId.isNotEmpty) 'user_id': userId,
-        if (username != null && username.isNotEmpty) 'username': username,
-        'artist_name': artistName,
-        if (artistExternalId != null && artistExternalId.isNotEmpty)
-          'artist_external_id': artistExternalId,
-      });
-      final map = _asMap(r.data);
-      BrainHttpGate.instance.noteSuccess();
-      return map;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
-    }
+  }) {
+    return _delete('/api/library-sync/subscriptions', {
+      if (userId != null && userId.isNotEmpty) 'user_id': userId,
+      if (username != null && username.isNotEmpty) 'username': username,
+      'artist_name': artistName,
+      if (artistExternalId != null && artistExternalId.isNotEmpty)
+        'artist_external_id': artistExternalId,
+    });
   }
 
   Future<Map<String, dynamic>> listSubscriptions({String? userId}) =>
@@ -623,7 +643,8 @@ class KumaFlowBrainClient {
   /// (Настройки → Автоматизация → Сонар), кнопку микрофона не показываем.
   /// ВАЖНО: путь — /api/sonar/ БЕЗ /status (такого роута на сервере нет,
   /// server/app/api/sonar.py + docs/mobile-integration.md).
-  Future<Map<String, dynamic>> sonarStatus() => _get('/api/sonar/');
+  Future<Map<String, dynamic>> sonarStatus() =>
+      _get('/api/sonar/', null, const Duration(seconds: 35));
 
   /// Запуск снятия отпечатков библиотеки (нужен admin-токен мозга).
   Future<Map<String, dynamic>> sonarEnroll(
@@ -636,20 +657,12 @@ class KumaFlowBrainClient {
   Future<Map<String, dynamic>> sonarRecognize(
     List<int> bytes, {
     String filename = 'query.m4a',
-  }) async {
-    if (!BrainHttpGate.instance.tryEnter()) throw const KumaFlowBrainSkipped();
-    try {
-      final form = FormData.fromMap({
-        'audio': MultipartFile.fromBytes(bytes, filename: filename),
-      });
-      final r = await _dio.post('$_b/api/sonar/recognize', data: form);
-      final map = _asMap(r.data);
-      BrainHttpGate.instance.noteSuccess();
-      return map;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) BrainHttpGate.instance.note429(e);
-      throw KumaFlowBrainException(_dioMsg(e), e.response?.statusCode);
-    }
+  }) {
+    final form = FormData.fromMap({
+      'audio': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    return _send('POST', '/api/sonar/recognize',
+        data: form, receiveTimeout: const Duration(seconds: 60));
   }
 
   // ---------- now-playing (read-only: что играет + next-N с reason) ----------

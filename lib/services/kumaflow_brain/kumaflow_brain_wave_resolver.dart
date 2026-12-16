@@ -44,7 +44,7 @@ class KumaFlowBrainWaveResolver {
     Future<Song?> byId(String id) async {
       if (id.isEmpty || !tried.add(id)) return null;
       try {
-        return await subsonic.getSong(id).timeout(const Duration(seconds: 6));
+        return await subsonic.getSong(id).timeout(const Duration(seconds: 12));
       } catch (_) {
         return null;
       }
@@ -67,7 +67,7 @@ class KumaFlowBrainWaveResolver {
         final q = '${t.title} ${t.artist}'.trim();
         final res = await subsonic
             .search(q, songCount: 5, artistCount: 0, albumCount: 0)
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 12));
         if (res.songs.isNotEmpty) {
           Song? best;
           for (final s in res.songs) {
