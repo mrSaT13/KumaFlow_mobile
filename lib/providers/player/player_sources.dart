@@ -31,10 +31,13 @@ extension PlayerSources on PlayerProvider {
         return AudioSource.uri(Uri.file(podPath), tag: song.id);
       }
       // Также пробуем по id эпизода без префикса
-      final altPath = _offlineService.getPodcastLocalPath(song.id,
-          audioUrl: song.path);
-      if (altPath != null) return AudioSource.uri(Uri.file(altPath), tag: song.id);
-      if (song.path != null && (song.path!.startsWith('http://') || song.path!.startsWith('https://'))) {
+      final altPath =
+          _offlineService.getPodcastLocalPath(song.id, audioUrl: song.path);
+      if (altPath != null)
+        return AudioSource.uri(Uri.file(altPath), tag: song.id);
+      if (song.path != null &&
+          (song.path!.startsWith('http://') ||
+              song.path!.startsWith('https://'))) {
         return AudioSource.uri(Uri.parse(song.path!), tag: song.id);
       }
     }
@@ -49,7 +52,9 @@ extension PlayerSources on PlayerProvider {
       // Prevent hang on missing file — fail fast so Future.wait can skip it
       try {
         final f = File(song.path!);
-        if (!await f.exists().timeout(const Duration(seconds: 2), onTimeout: () => false)) {
+        if (!await f
+            .exists()
+            .timeout(const Duration(seconds: 2), onTimeout: () => false)) {
           debugPrint('[Player] local file missing: ${song.path}');
           throw Exception('Local file not found: ${song.path}');
         }
@@ -58,7 +63,9 @@ extension PlayerSources on PlayerProvider {
         debugPrint('[Player] exists check failed for ${song.path}: $e');
       }
       final localSource = AudioSource.uri(Uri.file(song.path!), tag: song.id);
-      if (song.absStart != null && song.absEnd != null && song.absEnd! > song.absStart!) {
+      if (song.absStart != null &&
+          song.absEnd != null &&
+          song.absEnd! > song.absStart!) {
         return ClippingAudioSource(
           child: localSource,
           start: Duration(milliseconds: (song.absStart! * 1000).round()),
@@ -73,7 +80,9 @@ extension PlayerSources on PlayerProvider {
       final offlinePath = _offlineService.getLocalPath(song.id);
       if (offlinePath != null) {
         final baseSource = AudioSource.uri(Uri.file(offlinePath), tag: song.id);
-        if (song.absStart != null && song.absEnd != null && song.absEnd! > song.absStart!) {
+        if (song.absStart != null &&
+            song.absEnd != null &&
+            song.absEnd! > song.absStart!) {
           return ClippingAudioSource(
             child: baseSource,
             start: Duration(milliseconds: (song.absStart! * 1000).round()),
@@ -90,7 +99,9 @@ extension PlayerSources on PlayerProvider {
           (song.path!.startsWith('http://') ||
               song.path!.startsWith('https://'))) {
         final baseSource = AudioSource.uri(Uri.parse(song.path!), tag: song.id);
-        if (song.absStart != null && song.absEnd != null && song.absEnd! > song.absStart!) {
+        if (song.absStart != null &&
+            song.absEnd != null &&
+            song.absEnd! > song.absStart!) {
           return ClippingAudioSource(
             child: baseSource,
             start: Duration(milliseconds: (song.absStart! * 1000).round()),
@@ -109,10 +120,8 @@ extension PlayerSources on PlayerProvider {
     // Collab: stream URL с сервера-владельца трека (трек друга — его URL).
     final tActive =
         _transcodingService.enabled || _transcodingService.smartEnabled;
-    final tBitRate =
-        tActive ? _transcodingService.currentBitRate : null;
-    final tFormat =
-        tActive ? _transcodingService.format : null;
+    final tBitRate = tActive ? _transcodingService.currentBitRate : null;
+    final tFormat = tActive ? _transcodingService.format : null;
     // YouTube: прокси StreamAudioSource (сырой URL дает 403 в ExoPlayer,
     // трек обрывается на первых секундах).
     try {
@@ -155,6 +164,7 @@ extension PlayerSources on PlayerProvider {
       final maxStart = totalLen - PlayerProvider._kGaplessWindowSize;
       return (initial - PlayerProvider._kGaplessKeepBefore).clamp(0, maxStart);
     }
+
     // Build sources with per-track timeout and skip failed tracks to avoid hang on 1 bad file.
     // Bounded concurrency пачками по 8: Future.wait() по всей очереди из
     // сотен треков устраивал thundering herd (сотни stat/network/file
@@ -177,7 +187,8 @@ extension PlayerSources on PlayerProvider {
       for (var i = 0; i < w.length; i += chunkSize) {
         // Пока строили чанк — стартовала более новая сборка: бросаем эту.
         if (myToken != _sourceBuildToken) {
-          debugPrint('[Player] dropping stale concatenating build (token $myToken)');
+          debugPrint(
+              '[Player] dropping stale concatenating build (token $myToken)');
           return null;
         }
         final end = (i + chunkSize).clamp(0, w.length);
@@ -192,13 +203,15 @@ extension PlayerSources on PlayerProvider {
     }
 
     var start = windowStartFor(buildQueue.length, safeInitial);
-    var end = (start + PlayerProvider._kGaplessWindowSize).clamp(0, buildQueue.length);
+    var end = (start + PlayerProvider._kGaplessWindowSize)
+        .clamp(0, buildQueue.length);
     var window = buildQueue.sublist(start, end);
     var results = await buildWindow(window);
     // Пока строили — стартовала более новая сборка (скип/дизлайк/досборка):
     // этот результат устарел, отбрасываем.
     if (results == null) {
-      debugPrint('[Player] dropping stale concatenating build (token $myToken)');
+      debugPrint(
+          '[Player] dropping stale concatenating build (token $myToken)');
       return;
     }
     // Битые внутри окна — выкидываем из очереди (как раньше) и пересобираем
@@ -219,11 +232,13 @@ extension PlayerSources on PlayerProvider {
           .indexWhere((s) => s.queueKey == currentKey)
           .clamp(0, buildQueue.length - 1);
       start = windowStartFor(buildQueue.length, safeInitial);
-      end = (start + PlayerProvider._kGaplessWindowSize).clamp(0, buildQueue.length);
+      end = (start + PlayerProvider._kGaplessWindowSize)
+          .clamp(0, buildQueue.length);
       window = buildQueue.sublist(start, end);
       results = await buildWindow(window);
       if (results == null) {
-        debugPrint('[Player] dropping stale concatenating build (token $myToken)');
+        debugPrint(
+            '[Player] dropping stale concatenating build (token $myToken)');
         return;
       }
       if (results.any((r) => r == null)) {
@@ -231,16 +246,19 @@ extension PlayerSources on PlayerProvider {
       }
     }
     if (myToken != _sourceBuildToken) {
-      debugPrint('[Player] dropping stale concatenating build (token $myToken)');
+      debugPrint(
+          '[Player] dropping stale concatenating build (token $myToken)');
       return;
     }
     final children = results.whereType<AudioSource>().toList();
     if (children.isEmpty) {
-      throw Exception('No playable sources in queue (${buildQueue.length} tracks)');
+      throw Exception(
+          'No playable sources in queue (${buildQueue.length} tracks)');
     }
     _windowStart = start;
     final adjustedIndex = safeInitial - start;
-    debugPrint('[Player] concatenating window: $_windowStart..${start + children.length} '
+    debugPrint(
+        '[Player] concatenating window: $_windowStart..${start + children.length} '
         'of ${buildQueue.length} (initial=$adjustedIndex)');
 
     _concatenatingSource = ConcatenatingAudioSource(children: children);
@@ -248,12 +266,14 @@ extension PlayerSources on PlayerProvider {
     try {
       await _audioPlayer.stop().timeout(const Duration(seconds: 2));
     } catch (_) {}
-    await _audioPlayer.setAudioSource(
+    await _audioPlayer
+        .setAudioSource(
       _concatenatingSource!,
       initialIndex: adjustedIndex,
       initialPosition: initialPosition,
       preload: true,
-    ).timeout(const Duration(seconds: 12), onTimeout: () {
+    )
+        .timeout(const Duration(seconds: 12), onTimeout: () {
       throw TimeoutException('setAudioSource timeout');
     });
   }
@@ -290,7 +310,8 @@ extension PlayerSources on PlayerProvider {
           return;
         }
       }
-      debugPrint('[Player] window extended to ${_windowStart + src.length} of ${_queue.length}');
+      debugPrint(
+          '[Player] window extended to ${_windowStart + src.length} of ${_queue.length}');
     } catch (e) {
       debugPrint('[Player] extend window error: $e');
     }
@@ -335,7 +356,9 @@ extension PlayerSources on PlayerProvider {
     // When jukebox mode is active, the server handles playback.
     if (_jukeboxService.enabled) return;
     try {
-      if (_gaplessEnabled && _queue.isNotEmpty && !_isPodcastSong(_currentSong)) {
+      if (_gaplessEnabled &&
+          _queue.isNotEmpty &&
+          !_isPodcastSong(_currentSong)) {
         await _buildAndSetConcatenatingSource(initialIndex: _currentIndex);
       } else {
         final cur = _currentSong!;
@@ -375,7 +398,23 @@ extension PlayerSources on PlayerProvider {
         }
         // Как в playSong: подкасты и локальные файлы — напрямую setUrl,
         // остальные стримы — через LockCachingAudioSource.
-        if (playUrl.startsWith('file://') || _isPodcastSong(cur)) {
+        final isAbsClipped = cur.id.startsWith('abs_') &&
+            cur.path != null &&
+            (cur.path!.startsWith('http://') ||
+                cur.path!.startsWith('https://')) &&
+            cur.absStart != null &&
+            cur.absEnd != null &&
+            cur.absEnd! > cur.absStart!;
+        if (isAbsClipped) {
+          await _audioPlayer.setAudioSource(
+            ClippingAudioSource(
+              child: AudioSource.uri(Uri.parse(playUrl), tag: cur.id),
+              start: Duration(milliseconds: (cur.absStart! * 1000).round()),
+              end: Duration(milliseconds: (cur.absEnd! * 1000).round()),
+              tag: cur.id,
+            ),
+          );
+        } else if (playUrl.startsWith('file://') || _isPodcastSong(cur)) {
           await _audioPlayer.setUrl(playUrl);
         } else {
           final cacheDir = await getTemporaryDirectory();
@@ -396,11 +435,10 @@ extension PlayerSources on PlayerProvider {
       // IllegalSeekPositionException (для клипованных глав — вне клипа).
       if (_position.inMilliseconds > 0) {
         final maxPos = _audioPlayer.duration;
-        final target = (maxPos != null &&
-                maxPos > Duration.zero &&
-                _position > maxPos)
-            ? maxPos
-            : _position;
+        final target =
+            (maxPos != null && maxPos > Duration.zero && _position > maxPos)
+                ? maxPos
+                : _position;
         try {
           await _audioPlayer.seek(target);
         } catch (e) {
@@ -436,9 +474,7 @@ extension PlayerSources on PlayerProvider {
       _multiServerResolver.scrobble(song, submission: false).catchError((e) {
         _offlineService.queueScrobble(song.id, submission: false);
       });
-      _offlineService
-          .flushPendingScrobbles(_subsonicService)
-          .catchError((e) {
+      _offlineService.flushPendingScrobbles(_subsonicService).catchError((e) {
         debugPrint('Scrobble flush failed: $e');
       });
     }
@@ -477,9 +513,12 @@ extension PlayerSources on PlayerProvider {
           );
         }
         // Gapless-дослушивание: предыдущий трек играл до конца — порог пройден.
-        _maybeCommitHistory(_currentSong!, _duration.inSeconds, _duration.inSeconds, force: true);
+        _maybeCommitHistory(
+            _currentSong!, _duration.inSeconds, _duration.inSeconds,
+            force: true);
         // Аналитика «что я слушал уже» (включая подкасты — см. recordListen).
-        unawaited(_recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
+        unawaited(
+            _recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
         // Gapless: естественная смена трека = complete предыдущего. Отложенное
         // применение пилюль запускает новую волну само — дальше не идём.
         final manual = _isManualNavigation;
@@ -489,7 +528,9 @@ extension PlayerSources on PlayerProvider {
     }
 
     // AutoDJ: add songs near end of queue - respect audiobook toggle — skip for podcasts
-    if (!_isPodcastSong(_currentSong) && _autoDjService.shouldAddSongsFor(newIndex, _queue.length, _currentSong)) {
+    if (!_isPodcastSong(_currentSong) &&
+        _autoDjService.shouldAddSongsFor(
+            newIndex, _queue.length, _currentSong)) {
       unawaited(_addAutoDjSongs());
     }
 

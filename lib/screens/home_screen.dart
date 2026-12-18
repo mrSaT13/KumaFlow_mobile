@@ -3208,7 +3208,26 @@ class _ArtistMixesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final topArtists = recommendationService.getTopFavoriteArtists(limit: 10);
+    final lib = Provider.of<LibraryProvider>(context, listen: false);
+    final musicArtists = <String>{};
+    for (final s in [...lib.cachedAllSongs, ...lib.randomSongs]) {
+      if (s.id.startsWith('abs_') ||
+          s.id.startsWith('podcast:') ||
+          s.id.startsWith('podcast-') ||
+          s.genre == 'Audiobook' ||
+          s.genre == 'Podcast') {
+        continue;
+      }
+      final a = s.artist?.trim().toLowerCase();
+      if (a != null && a.isNotEmpty) musicArtists.add(a);
+    }
+    // Только реальные музыкальные исполнители из библиотеки: авторы книг,
+    // осевшие в истории/аффинити, не должны попадать в «Миксы по исполнителям».
+    final topArtists = recommendationService
+        .getTopFavoriteArtists(limit: 50)
+        .where((a) => musicArtists.contains(a.trim().toLowerCase()))
+        .take(10)
+        .toList();
     if (topArtists.isEmpty) return const SizedBox.shrink();
 
     return SizedBox(

@@ -44,45 +44,148 @@ const Map<WaveMood, String> waveMoodHints = {
 };
 
 const _fire = [
-  'рок', 'rock', 'metal', 'панк', 'punk', 'grunge', 'гранж',
-  'alternative', 'альтернатив', 'hardcore', 'хардкор', 'industrial',
-  'индастриал', 'emo', 'эмо', 'post-hardcore',
+  'рок',
+  'rock',
+  'metal',
+  'панк',
+  'punk',
+  'grunge',
+  'гранж',
+  'alternative',
+  'альтернатив',
+  'hardcore',
+  'хардкор',
+  'industrial',
+  'индастриал',
+  'emo',
+  'эмо',
+  'post-hardcore',
 ];
 const _warp = [
-  'электрон', 'electro', 'edm', 'techno', 'техно', 'house', 'хаус',
-  'trance', 'транс', 'dubstep', 'дабстеп', 'drum', 'dnb', 'днб',
-  'synth', 'синт', 'vapor', 'вейпор', 'dance', 'дэнс', 'disco',
-  'диско', 'hyperpop', 'phonk', 'фонк', 'bass', 'басс',
+  'электрон',
+  'electro',
+  'edm',
+  'techno',
+  'техно',
+  'house',
+  'хаус',
+  'trance',
+  'транс',
+  'dubstep',
+  'дабстеп',
+  'drum',
+  'dnb',
+  'днб',
+  'synth',
+  'синт',
+  'vapor',
+  'вейпор',
+  'dance',
+  'дэнс',
+  'disco',
+  'диско',
+  'hyperpop',
+  'phonk',
+  'фонк',
+  'bass',
+  'басс',
 ];
 const _mist = [
-  'инди', 'indie', 'dream', 'дрим', 'shoegaze', 'шугейз',
-  'post-rock', 'пост-рок', 'slowcore', 'слоукор',
+  'инди',
+  'indie',
+  'dream',
+  'дрим',
+  'shoegaze',
+  'шугейз',
+  'post-rock',
+  'пост-рок',
+  'slowcore',
+  'слоукор',
 ];
 const _sparkle = ['k-pop', 'j-pop', 'поп', 'europop', 'европоп', 'dance-pop'];
 const _bounce = [
-  'хип-хоп', 'hip-hop', 'hip hop', 'rap', 'рэп', 'trap', 'трэп',
-  'r&b', 'rnb', 'drill', 'дрилл', 'grime', 'грайм',
+  'хип-хоп',
+  'hip-hop',
+  'hip hop',
+  'rap',
+  'рэп',
+  'trap',
+  'трэп',
+  'r&b',
+  'rnb',
+  'drill',
+  'дрилл',
+  'grime',
+  'грайм',
 ];
 const _smoke = [
-  'джаз', 'jazz', 'soul', 'соул', 'funk', 'фанк', 'blues', 'блюз',
-  'neo-soul', 'acid jazz',
+  'джаз',
+  'jazz',
+  'soul',
+  'соул',
+  'funk',
+  'фанк',
+  'blues',
+  'блюз',
+  'neo-soul',
+  'acid jazz',
 ];
 const _sun = [
-  'регги', 'reggae', 'латина', 'latin', 'salsa', 'сальса', 'ska', 'ска',
-  'bachata', 'бачата', 'reggaeton', 'реггетон', 'afro', 'афро',
-  'calypso', 'калипсо',
+  'регги',
+  'reggae',
+  'латина',
+  'latin',
+  'salsa',
+  'сальса',
+  'ska',
+  'ска',
+  'bachata',
+  'бачата',
+  'reggaeton',
+  'реггетон',
+  'afro',
+  'афро',
+  'calypso',
+  'калипсо',
 ];
 const _breath = [
-  'классик', 'classical', 'opera', 'опера', 'instrumental',
-  'инструментал', 'ambient', 'амбиент', 'neoclass', 'неокласс',
+  'классик',
+  'classical',
+  'opera',
+  'опера',
+  'instrumental',
+  'инструментал',
+  'ambient',
+  'амбиент',
+  'neoclass',
+  'неокласс',
 ];
 const _dust = [
-  'lo-fi', 'lofi', 'лофай', 'chill', 'чилл', 'lounge', 'лаунж',
-  'downtempo', 'даунтемпо', 'trip-hop', 'трип-хоп',
+  'lo-fi',
+  'lofi',
+  'лофай',
+  'chill',
+  'чилл',
+  'lounge',
+  'лаунж',
+  'downtempo',
+  'даунтемпо',
+  'trip-hop',
+  'трип-хоп',
 ];
 const _fireflies = [
-  'кантри', 'country', 'фолк', 'folk', 'bluegrass', 'блюграсс',
-  'celtic', 'кельт', 'acoustic', 'акустик', 'singer-songwriter', 'бард',
+  'кантри',
+  'country',
+  'фолк',
+  'folk',
+  'bluegrass',
+  'блюграсс',
+  'celtic',
+  'кельт',
+  'acoustic',
+  'акустик',
+  'singer-songwriter',
+  'бард',
 ];
 
 WaveMood waveMoodForGenre(String? genre) {
@@ -148,11 +251,22 @@ Color waveGenreColor(String genreName) {
 List<Color>? buildWaveTrio(Color? base, bool dark) {
   if (base == null) return null;
   final hsl = HSLColor.fromColor(base);
-  if (hsl.saturation < 0.08) return null; // серый — не красим
+  if (hsl.saturation < 0.08) {
+    // Тёмная/чёрная обложка: сохраняем чёрный/графит, а не подменяем
+    // дефолтной цветной тройкой.
+    if (hsl.lightness > 0.82) return null;
+    final l = hsl.lightness.clamp(0.06, 0.52).toDouble();
+    const darkSteps = [0.16, 0.34];
+    return [
+      HSLColor.fromAHSL(1, hsl.hue, 0.0, l).toColor(),
+      for (final dl in darkSteps)
+        HSLColor.fromAHSL(
+                1, hsl.hue, 0.0, (l + dl).clamp(0.06, 0.92).toDouble())
+            .toColor(),
+    ];
+  }
   final sat = hsl.saturation.clamp(0.62, 1.0);
-  final light = dark
-      ? 0.60
-      : hsl.lightness.clamp(0.52, 0.62);
+  final light = dark ? 0.60 : hsl.lightness.clamp(0.52, 0.62);
   Color shift(double dh, double ds, double dl) => hsl
       .withHue((hsl.hue + dh) % 360)
       .withSaturation((sat + ds).clamp(0.0, 1.0))

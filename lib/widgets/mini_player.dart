@@ -154,39 +154,45 @@ class MiniPlayer extends StatelessWidget {
 
   /// Тонкий прогресс-бар мини-плеера (в т.ч. в стеклянном режиме).
   Widget _buildProgressBar() {
-    return Selector<PlayerProvider, double>(
-      selector: (ctx, p) => p.progress,
-      builder: (ctx, progress, __) {
-        return ValueListenableBuilder<double>(
-          valueListenable: PlayerUiSettingsService().progressBarHeightNotifier,
-          builder: (ctx2, pHeight, __2) {
-            final pbStyle =
-                PlayerUiSettingsService().progressBarStyleNotifier.value;
-            final pbColor = Color(
-              PlayerUiSettingsService().progressBarColorNotifier.value,
-            );
-            final pbAnim =
-                PlayerUiSettingsService().progressBarAnimationNotifier.value;
-            final h = pHeight.clamp(1.0, 6.0);
-            return TweenAnimationBuilder<double>(
-              duration:
-                  pbAnim ? const Duration(milliseconds: 200) : Duration.zero,
-              curve: Curves.linear,
-              tween: Tween(begin: 0.0, end: progress),
-              builder: (ctx3, value, __3) {
-                return ClipRRect(
-                  borderRadius: pbStyle == 'rounded'
-                      ? BorderRadius.circular(h / 2)
-                      : BorderRadius.zero,
-                  child: Container(
-                    height: h,
-                    color: Colors.white.withValues(alpha: 0.18),
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: value.clamp(0.0, 1.0),
-                      child: Container(color: pbColor),
-                    ),
-                  ),
+    return ValueListenableBuilder<Color>(
+      valueListenable:
+          PlayerUiSettingsService().progressBarEffectiveColorNotifier,
+      builder: (ctxColor, pbColor, __c) {
+        return Selector<PlayerProvider, double>(
+          selector: (ctx, p) => p.progress,
+          builder: (ctx, progress, __) {
+            return ValueListenableBuilder<double>(
+              valueListenable:
+                  PlayerUiSettingsService().progressBarHeightNotifier,
+              builder: (ctx2, pHeight, __2) {
+                final pbStyle =
+                    PlayerUiSettingsService().progressBarStyleNotifier.value;
+                final pbAnim = PlayerUiSettingsService()
+                    .progressBarAnimationNotifier
+                    .value;
+                final h = pHeight.clamp(1.0, 6.0);
+                return TweenAnimationBuilder<double>(
+                  duration: pbAnim
+                      ? const Duration(milliseconds: 200)
+                      : Duration.zero,
+                  curve: Curves.linear,
+                  tween: Tween(begin: 0.0, end: progress),
+                  builder: (ctx3, value, __3) {
+                    return ClipRRect(
+                      borderRadius: pbStyle == 'rounded'
+                          ? BorderRadius.circular(h / 2)
+                          : BorderRadius.zero,
+                      child: Container(
+                        height: h,
+                        color: Colors.white.withValues(alpha: 0.18),
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: value.clamp(0.0, 1.0),
+                          child: Container(color: pbColor),
+                        ),
+                      ),
+                    );
+                  },
                 );
               },
             );
@@ -398,7 +404,7 @@ class _MiniPlayerControls extends StatelessWidget {
                                       ScreenHelper.miniPlayerIconSize(context),
                                 ),
                                 color: isStarred
-                                    ? Theme.of(context).colorScheme.primary
+                                    ? AppTheme.appleMusicRed
                                     : color,
                               );
                             },

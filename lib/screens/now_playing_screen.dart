@@ -153,7 +153,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
       Navigator.pop(context);
     }
     // Swipe UP → show KION-style queue sheet
-    else if (_isSwipeUpForQueueEnabled && (velocity < -800 || dragDistance > 120)) {
+    else if (_isSwipeUpForQueueEnabled &&
+        (velocity < -800 || dragDistance > 120)) {
       _showKionQueueSheet(context);
       // Reset drag offset after showing queue
       setState(() {
@@ -354,7 +355,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     }
   }
 
-  bool _isHttpCover(String? s) => s != null && (s.startsWith('http://') || s.startsWith('https://'));
+  bool _isHttpCover(String? s) =>
+      s != null && (s.startsWith('http://') || s.startsWith('https://'));
   String? _getPreviewArtworkUrl(Song? song) {
     if (song == null) return null;
     if (song.coverArt == null) return null;
@@ -364,7 +366,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
       return song.coverArt;
     }
     if (song.coverArt!.startsWith('abs:')) {
-      return AudiobookshelfService().getCoverUrl(song.coverArt!.substring(4), width: 600);
+      return AudiobookshelfService()
+          .getCoverUrl(song.coverArt!.substring(4), width: 600);
     }
 
     final subsonicService = Provider.of<SubsonicService>(
@@ -566,7 +569,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
         }
 
         if (song == null) {
-          return Scaffold(backgroundColor: Colors.transparent, 
+          return Scaffold(
+            backgroundColor: Colors.transparent,
             body: Center(
               child: Text(AppLocalizations.of(context)!.noSongPlaying),
             ),
@@ -594,8 +598,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           } else if (isLocalFilePath(song.coverArt)) {
             _cachedImageUrl = song.coverArt;
             _cachedThumbnailUrl = song.coverArt;
-          } else if (song.coverArt != null && song.coverArt!.startsWith('abs:')) {
-            final absUrl = AudiobookshelfService().getCoverUrl(song.coverArt!.substring(4), width: 600);
+          } else if (song.coverArt != null &&
+              song.coverArt!.startsWith('abs:')) {
+            final absUrl = AudiobookshelfService()
+                .getCoverUrl(song.coverArt!.substring(4), width: 600);
             _cachedImageUrl = absUrl;
             _cachedThumbnailUrl = absUrl;
           } else if (song.coverArt == null || song.coverArt!.isEmpty) {
@@ -633,7 +639,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               // Tap on NowPlaying when queue sheet is open should dismiss only the sheet, never the player itself.
               final route = ModalRoute.of(context);
               if (route != null && !route.isCurrent) {
-                try { Navigator.of(context).pop(); } catch (_) {}
+                try {
+                  Navigator.of(context).pop();
+                } catch (_) {}
               }
             },
             onVerticalDragStart: _showLyrics ? null : _onVerticalDragStart,
@@ -731,8 +739,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                                           (availableSpace * 0.20)
                                               .clamp(4.0, 30.0);
 
-                                       return SingleChildScrollView(
-                                         physics: const NeverScrollableScrollPhysics(),
+                                      return SingleChildScrollView(
+                                        physics:
+                                            const NeverScrollableScrollPhysics(),
                                         child: ConstrainedBox(
                                           constraints: BoxConstraints(
                                             minHeight: screenHeight,
@@ -931,7 +940,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                   curve: animCurve,
                   decoration: const BoxDecoration(),
                   clipBehavior: Clip.none,
-                  child: Scaffold(backgroundColor: Colors.transparent, 
+                  child: Scaffold(
+                    backgroundColor: Colors.transparent,
                     body: Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -1438,7 +1448,10 @@ class _PlayerHeader extends StatelessWidget {
           // Chevron down — без Container/BoxDecoration, чтобы исключить pill
           IconButton(
             onPressed: () => Navigator.pop(context),
-            style: IconButton.styleFrom(backgroundColor: Colors.transparent, shadowColor: Colors.transparent, surfaceTintColor: Colors.transparent),
+            style: IconButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent),
             icon: const Icon(
               CupertinoIcons.chevron_down,
               color: Colors.white,
@@ -2075,33 +2088,33 @@ class _AlbumArtworkSectionState extends State<_AlbumArtworkSection>
                               useOldImageOnUrlChange: true,
                               fadeInDuration: Duration.zero,
                               fadeOutDuration: Duration.zero,
-                              placeholder: (ctx, url) =>
-                                  widget.thumbnailUrl != null &&
-                                          widget.thumbnailUrl!.isNotEmpty
-                                      ? (isLocalFilePath(widget.thumbnailUrl!)
-                                          ? Image.file(
-                                              File(widget.thumbnailUrl!),
-                                              fit: BoxFit.contain,
-                                              cacheWidth: 200,
-                                              errorBuilder: (ctx, err, _) =>
-                                                  _buildLoadingPlaceholder(),
-                                            )
-                                          : CachedNetworkImage(
-                                              imageUrl: widget.thumbnailUrl!,
-                                              cacheManager:
-                                                  SafeImageCacheManager.instance,
-                                              cacheKey:
-                                                  'np_${widget.thumbnailUrl.hashCode}_200',
-                                              fit: BoxFit.contain,
-                                              memCacheWidth: 200,
-                                              maxWidthDiskCache: 200,
-                                              maxHeightDiskCache: 200,
-                                              useOldImageOnUrlChange: true,
-                                              fadeInDuration: Duration.zero,
-                                              errorWidget: (ctx, err, stack) =>
-                                                  _buildLoadingPlaceholder(),
-                                            ))
-                                      : _buildLoadingPlaceholder(),
+                              placeholder: (ctx, url) => widget.thumbnailUrl !=
+                                          null &&
+                                      widget.thumbnailUrl!.isNotEmpty
+                                  ? (isLocalFilePath(widget.thumbnailUrl!)
+                                      ? Image.file(
+                                          File(widget.thumbnailUrl!),
+                                          fit: BoxFit.contain,
+                                          cacheWidth: 200,
+                                          errorBuilder: (ctx, err, _) =>
+                                              _buildLoadingPlaceholder(),
+                                        )
+                                      : CachedNetworkImage(
+                                          imageUrl: widget.thumbnailUrl!,
+                                          cacheManager:
+                                              SafeImageCacheManager.instance,
+                                          cacheKey:
+                                              'np_${widget.thumbnailUrl.hashCode}_200',
+                                          fit: BoxFit.contain,
+                                          memCacheWidth: 200,
+                                          maxWidthDiskCache: 200,
+                                          maxHeightDiskCache: 200,
+                                          useOldImageOnUrlChange: true,
+                                          fadeInDuration: Duration.zero,
+                                          errorWidget: (ctx, err, stack) =>
+                                              _buildLoadingPlaceholder(),
+                                        ))
+                                  : _buildLoadingPlaceholder(),
                               errorWidget: (ctx, e, _) =>
                                   _buildNoArtPlaceholder(ctx),
                             )
@@ -2473,7 +2486,8 @@ class _SongInfoState extends State<_SongInfo> {
       // No artist ID, try to search by artist name
       if (widget.song?.artist != null) {
         try {
-          final subsonicService = Provider.of<SubsonicService>(context, listen: false);
+          final subsonicService =
+              Provider.of<SubsonicService>(context, listen: false);
           final results = await subsonicService.search(
             widget.song!.artist!,
             artistCount: 1,
@@ -2489,7 +2503,9 @@ class _SongInfoState extends State<_SongInfo> {
               albumCount: 1,
               songCount: 0,
             );
-            if (albumResults.albums.isNotEmpty && albumResults.albums.first.coverArt != null && mounted) {
+            if (albumResults.albums.isNotEmpty &&
+                albumResults.albums.first.coverArt != null &&
+                mounted) {
               setState(() {
                 _artistImageUrl = subsonicService.getCoverArtUrl(
                   albumResults.albums.first.coverArt!,
@@ -2504,7 +2520,8 @@ class _SongInfoState extends State<_SongInfo> {
     }
 
     try {
-      final subsonicService = Provider.of<SubsonicService>(context, listen: false);
+      final subsonicService =
+          Provider.of<SubsonicService>(context, listen: false);
       // Try to get artist info which may have an image
       final results = await subsonicService.search(
         widget.song!.artist!,
@@ -2512,7 +2529,9 @@ class _SongInfoState extends State<_SongInfo> {
         albumCount: 1,
         songCount: 0,
       );
-      if (results.albums.isNotEmpty && results.albums.first.coverArt != null && mounted) {
+      if (results.albums.isNotEmpty &&
+          results.albums.first.coverArt != null &&
+          mounted) {
         setState(() {
           _artistImageUrl = subsonicService.getCoverArtUrl(
             results.albums.first.coverArt!,
@@ -2591,8 +2610,7 @@ class _SongInfoState extends State<_SongInfo> {
                           memCacheWidth: 100,
                           fadeInDuration: Duration.zero,
                           fadeOutDuration: Duration.zero,
-                          errorWidget: (_, __, ___) =>
-                              _buildThumbPlaceholder(),
+                          errorWidget: (_, __, ___) => _buildThumbPlaceholder(),
                         ))
                   : _buildThumbPlaceholder(),
             ),
@@ -2755,7 +2773,8 @@ class _SongInfoState extends State<_SongInfo> {
               children: [
                 const SizedBox(height: 8),
                 Container(
-                  width: 36, height: 5,
+                  width: 36,
+                  height: 5,
                   decoration: BoxDecoration(
                     color: AppTheme.darkDivider,
                     borderRadius: BorderRadius.circular(2.5),
@@ -2769,8 +2788,8 @@ class _SongInfoState extends State<_SongInfo> {
                 //   onTap: () { Navigator.pop(sheetContext); storageService.saveDislike(song.id, true); provider.skipNext(); },
                 // ),
                 ListTile(
-                  leading: const Icon(Icons.explore_rounded,
-                      color: Colors.white),
+                  leading:
+                      const Icon(Icons.explore_rounded, color: Colors.white),
                   title: const Text('Похожие треки',
                       style: TextStyle(color: Colors.white)),
                   onTap: () {
@@ -2779,8 +2798,7 @@ class _SongInfoState extends State<_SongInfo> {
                       context: context,
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
-                      builder: (_) =>
-                          KionSimilarTracksSheet(currentSong: song),
+                      builder: (_) => KionSimilarTracksSheet(currentSong: song),
                     );
                   },
                 ),
@@ -2819,9 +2837,8 @@ class _SongInfoState extends State<_SongInfo> {
                       count: 10,
                       // Pass the known library so the taste-based ML feed
                       // contributes fresh-but-relevant candidates.
-                      availableSongs: context
-                          .read<LibraryProvider>()
-                          .cachedAllSongs,
+                      availableSongs:
+                          context.read<LibraryProvider>().cachedAllSongs,
                     );
                     ScaffoldMessenger.of(context).hideCurrentSnackBar();
                     if (tracks.length > 1 && context.mounted) {
@@ -2833,8 +2850,7 @@ class _SongInfoState extends State<_SongInfo> {
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content:
-                              Text('Instant Mix: ${tracks.length} треков'),
+                          content: Text('Instant Mix: ${tracks.length} треков'),
                           duration: const Duration(seconds: 2),
                         ),
                       );
@@ -2848,8 +2864,7 @@ class _SongInfoState extends State<_SongInfo> {
                 //   onTap: () { Navigator.pop(sheetContext); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нажмите на обложку для текста песни'))); },
                 // ),
                 ListTile(
-                  leading:
-                      const Icon(Icons.speed, color: Colors.white),
+                  leading: const Icon(Icons.speed, color: Colors.white),
                   title: const Text('Скорость',
                       style: TextStyle(color: Colors.white)),
                   onTap: () {
@@ -2879,8 +2894,8 @@ class _SongInfoState extends State<_SongInfo> {
                 //   onTap: () { Navigator.pop(sheetContext); },
                 // ),
                 ListTile(
-                  leading: const Icon(Icons.equalizer_rounded,
-                      color: Colors.white),
+                  leading:
+                      const Icon(Icons.equalizer_rounded, color: Colors.white),
                   title: const Text('Эквалайзер',
                       style: TextStyle(color: Colors.white)),
                   onTap: () {
@@ -2924,21 +2939,36 @@ class _SongInfoState extends State<_SongInfo> {
                 Builder(builder: (ctx) {
                   final off = Provider.of<OfflineService>(ctx);
                   final prog = off.downloadProgress[song.id];
-                  final isDownloading = prog != null && !prog.isComplete && !prog.isError && prog.progress < 1.0;
+                  final isDownloading = prog != null &&
+                      !prog.isComplete &&
+                      !prog.isError &&
+                      prog.progress < 1.0;
                   if (isDownloading) {
-                    final pct = (prog.progress*100).toInt();
+                    final pct = (prog.progress * 100).toInt();
                     return ListTile(
-                      leading: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(value: prog.progress>0 ? prog.progress : null, strokeWidth: 2, color: Colors.white)),
-                      title: Text("Скачивание... $pct%", style: TextStyle(color: Colors.white)),
-                      subtitle: LinearProgressIndicator(value: prog.progress>0 ? prog.progress : null),
+                      leading: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                              value: prog.progress > 0 ? prog.progress : null,
+                              strokeWidth: 2,
+                              color: Colors.white)),
+                      title: Text("Скачивание... $pct%",
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: LinearProgressIndicator(
+                          value: prog.progress > 0 ? prog.progress : null),
                     );
                   }
                   final isDownloaded = off.isSongDownloaded(song.id);
-                  final isOffline = Provider.of<AuthProvider>(context, listen: false).state == AuthState.offlineMode;
+                  final isOffline =
+                      Provider.of<AuthProvider>(context, listen: false).state ==
+                          AuthState.offlineMode;
                   if (isDownloaded) {
                     return ListTile(
-                      leading: const Icon(Icons.download_done_rounded, color: Colors.green),
-                      title: const Text('Скачано', style: TextStyle(color: Colors.white)),
+                      leading: const Icon(Icons.download_done_rounded,
+                          color: Colors.green),
+                      title: const Text('Скачано',
+                          style: TextStyle(color: Colors.white)),
                       onTap: () async {
                         final confirm = await showDialog<bool>(
                           context: context,
@@ -2946,29 +2976,45 @@ class _SongInfoState extends State<_SongInfo> {
                             title: const Text('Удалить загрузку?'),
                             content: const Text('Удалить скачанный файл?'),
                             actions: [
-                              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
-                              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Удалить')),
+                              TextButton(
+                                  onPressed: () => Navigator.pop(c, false),
+                                  child: const Text('Отмена')),
+                              TextButton(
+                                  onPressed: () => Navigator.pop(c, true),
+                                  child: const Text('Удалить')),
                             ],
                           ),
                         );
                         if (confirm == true) {
                           await off.deleteSong(song.id);
                           // also ensure podcast delete if podcast track
-                          try { await off.deletePodcastEpisode(song.id.replaceFirst('podcast:', '')); } catch(_){}
+                          try {
+                            await off.deletePodcastEpisode(
+                                song.id.replaceFirst('podcast:', ''));
+                          } catch (_) {}
                           if (context.mounted) Navigator.pop(sheetContext);
                         }
                       },
                     );
                   }
                   return ListTile(
-                    leading: Icon(isOffline ? Icons.cloud_off_rounded : Icons.download_rounded, color: Colors.white),
-                    title: const Text('Скачать', style: TextStyle(color: Colors.white)),
+                    leading: Icon(
+                        isOffline
+                            ? Icons.cloud_off_rounded
+                            : Icons.download_rounded,
+                        color: Colors.white),
+                    title: const Text('Скачать',
+                        style: TextStyle(color: Colors.white)),
                     onTap: () async {
                       Navigator.pop(sheetContext);
-                      final sub = Provider.of<SubsonicService>(context, listen: false);
+                      final sub =
+                          Provider.of<SubsonicService>(context, listen: false);
                       final ok = await off.downloadSong(song, sub);
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Скачано: ${song.title}' : 'Ошибка загрузки')));
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(ok
+                                ? 'Скачано: ${song.title}'
+                                : 'Ошибка загрузки')));
                       }
                     },
                   );
@@ -3453,8 +3499,9 @@ class _WavyProgressTrack extends StatelessWidget {
             Positioned.fill(
               child: LayoutBuilder(
                 builder: (ctx, c) {
-                  final x = (c.maxWidth * progress.clamp(0.0, 1.0) - thumbSize / 2)
-                      .clamp(0.0, c.maxWidth - thumbSize);
+                  final x =
+                      (c.maxWidth * progress.clamp(0.0, 1.0) - thumbSize / 2)
+                          .clamp(0.0, c.maxWidth - thumbSize);
                   return Stack(
                     children: [
                       Positioned(
@@ -3465,9 +3512,13 @@ class _WavyProgressTrack extends StatelessWidget {
                           height: isYoyo ? 20 : 32,
                           decoration: BoxDecoration(
                             color: isYoyo ? thumbColor : color,
-                            shape: isYoyo ? BoxShape.circle : BoxShape.rectangle,
-                            borderRadius: isYoyo ? null : BorderRadius.circular(2),
-                            border: isYoyo ? Border.all(color: color, width: 2) : null,
+                            shape:
+                                isYoyo ? BoxShape.circle : BoxShape.rectangle,
+                            borderRadius:
+                                isYoyo ? null : BorderRadius.circular(2),
+                            border: isYoyo
+                                ? Border.all(color: color, width: 2)
+                                : null,
                           ),
                         ),
                       ),
@@ -3541,7 +3592,9 @@ class _WavyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WavyPainter old) =>
-      old.progress != progress || old.color != color || old.waveHeight != waveHeight;
+      old.progress != progress ||
+      old.color != color ||
+      old.waveHeight != waveHeight;
 }
 
 /// Waveform-вариант как на референсе: ряд скруглённых полосок.
@@ -3575,7 +3628,8 @@ class _WaveformProgressTrack extends StatelessWidget {
         builder: (ctx, constraints) {
           final maxW = constraints.maxWidth;
           const gap = 3.0;
-          final barW = ((maxW - gap * (barCount - 1)) / barCount).clamp(2.0, 6.0);
+          final barW =
+              ((maxW - gap * (barCount - 1)) / barCount).clamp(2.0, 6.0);
           final playedUpTo = (progress.clamp(0.0, 1.0) * barCount).floor();
           return Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -3619,6 +3673,26 @@ class _ProgressBarState extends State<_ProgressBar> {
   bool _isDragging = false;
   bool _waitingForSeek = false;
   double _dragValue = 0.0;
+
+  void _onProgressColorChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    PlayerUiSettingsService()
+        .progressBarEffectiveColorNotifier
+        .addListener(_onProgressColorChanged);
+  }
+
+  @override
+  void dispose() {
+    PlayerUiSettingsService()
+        .progressBarEffectiveColorNotifier
+        .removeListener(_onProgressColorChanged);
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_ProgressBar oldWidget) {
@@ -3717,147 +3791,156 @@ class _ProgressBarState extends State<_ProgressBar> {
                   height: 44,
                   child: Center(
                     child: ValueListenableBuilder<String>(
-                      valueListenable: PlayerUiSettingsService()
-                          .progressBarVariantNotifier,
+                      valueListenable:
+                          PlayerUiSettingsService().progressBarVariantNotifier,
                       builder: (ctx, pbVariant, __) {
                         return ValueListenableBuilder<double>(
-                      valueListenable: PlayerUiSettingsService()
-                          .progressBarHeightNotifier,
-                      builder: (ctx, pHeight, __) {
-                        final pbHeight = _isDragging
-                            ? (pHeight + 2.0).clamp(2.0, 20.0)
-                            : pHeight;
-                        final pbStyle = PlayerUiSettingsService()
-                            .progressBarStyleNotifier
-                            .value;
-                        final pbColorInt = PlayerUiSettingsService()
-                            .progressBarColorNotifier
-                            .value;
-                        final pbColor = Color(pbColorInt);
-                        final pbAnim = PlayerUiSettingsService()
-                            .progressBarAnimationNotifier
-                            .value;
-                        final pbThumbVisible = PlayerUiSettingsService()
-                            .progressBarThumbVisibleNotifier
-                            .value;
-                        final pbThumbSize = PlayerUiSettingsService()
-                            .progressBarThumbSizeNotifier
-                            .value;
-                        final pbThumbColor = Color(PlayerUiSettingsService()
-                            .progressBarThumbColorNotifier
-                            .value);
-                        final radius = pbStyle == 'rounded'
-                            ? BorderRadius.circular(pbHeight / 2)
-                            : BorderRadius.circular(
-                                _isDragging ? 3.0 : 2.0,
+                          valueListenable: PlayerUiSettingsService()
+                              .progressBarHeightNotifier,
+                          builder: (ctx, pHeight, __) {
+                            final pbHeight = _isDragging
+                                ? (pHeight + 2.0).clamp(2.0, 20.0)
+                                : pHeight;
+                            final pbStyle = PlayerUiSettingsService()
+                                .progressBarStyleNotifier
+                                .value;
+                            final pbColor = PlayerUiSettingsService()
+                                .effectiveProgressBarColor;
+                            final pbAnim = PlayerUiSettingsService()
+                                .progressBarAnimationNotifier
+                                .value;
+                            final pbThumbVisible = PlayerUiSettingsService()
+                                .progressBarThumbVisibleNotifier
+                                .value;
+                            final pbThumbSize = PlayerUiSettingsService()
+                                .progressBarThumbSizeNotifier
+                                .value;
+                            final pbThumbColor = Color(PlayerUiSettingsService()
+                                .progressBarThumbColorNotifier
+                                .value);
+                            final radius = pbStyle == 'rounded'
+                                ? BorderRadius.circular(pbHeight / 2)
+                                : BorderRadius.circular(
+                                    _isDragging ? 3.0 : 2.0,
+                                  );
+                            final animDur = pbAnim
+                                ? const Duration(milliseconds: 150)
+                                : Duration.zero;
+                            final thumbSize =
+                                _isDragging ? pbThumbSize + 12 : pbThumbSize;
+                            final thumbHalf = thumbSize / 2;
+
+                            // Navic-стили: Slim / Wavy(Squiggly) / Yoyo
+                            if (pbVariant == 'slim') {
+                              return _SlimProgressTrack(
+                                progress: displayProgress.clamp(0.0, 1.0),
+                                color: pbColor,
                               );
-                        final animDur = pbAnim
-                            ? const Duration(milliseconds: 150)
-                            : Duration.zero;
-                        final thumbSize = _isDragging ? pbThumbSize + 12 : pbThumbSize;
-                        final thumbHalf = thumbSize / 2;
+                            }
+                            if (pbVariant == 'squiggly' ||
+                                pbVariant == 'yoyo') {
+                              final isYoyo = pbVariant == 'yoyo';
+                              return _WavyProgressTrack(
+                                progress: displayProgress.clamp(0.0, 1.0),
+                                color: pbColor,
+                                thumbColor: pbThumbColor,
+                                thumbVisible: pbThumbVisible,
+                                isYoyo: isYoyo,
+                                isDragging: _isDragging,
+                              );
+                            }
+                            // Waveform как на референсе: полоски, сыгранные — цветом,
+                            // остальные — полупрозрачным белым.
+                            if (pbVariant == 'waveform') {
+                              return _WaveformProgressTrack(
+                                progress: displayProgress.clamp(0.0, 1.0),
+                                color: pbColor,
+                                seed: widget.duration.inSeconds,
+                              );
+                            }
 
-                        // Navic-стили: Slim / Wavy(Squiggly) / Yoyo
-                        if (pbVariant == 'slim') {
-                          return _SlimProgressTrack(
-                            progress: displayProgress.clamp(0.0, 1.0),
-                            color: pbColor,
-                          );
-                        }
-                        if (pbVariant == 'squiggly' || pbVariant == 'yoyo') {
-                          final isYoyo = pbVariant == 'yoyo';
-                          return _WavyProgressTrack(
-                            progress: displayProgress.clamp(0.0, 1.0),
-                            color: pbColor,
-                            thumbColor: pbThumbColor,
-                            thumbVisible: pbThumbVisible,
-                            isYoyo: isYoyo,
-                            isDragging: _isDragging,
-                          );
-                        }
-                        // Waveform как на референсе: полоски, сыгранные — цветом,
-                        // остальные — полупрозрачным белым.
-                        if (pbVariant == 'waveform') {
-                          return _WaveformProgressTrack(
-                            progress: displayProgress.clamp(0.0, 1.0),
-                            color: pbColor,
-                            seed: widget.duration.inSeconds,
-                          );
-                        }
-
-                        return Stack(
-                          alignment: Alignment.centerLeft,
-                          children: [
-                            // Background track
-                            AnimatedContainer(
-                              duration: animDur,
-                              curve: Curves.easeOut,
-                              height: pbHeight,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.18),
-                                borderRadius: radius,
-                              ),
-                            ),
-                            // Active track — animated width
-                            TweenAnimationBuilder<double>(
-                              duration: pbAnim && !_isDragging && !_waitingForSeek
-                                  ? const Duration(milliseconds: 200)
-                                  : Duration.zero,
-                              curve: Curves.linear,
-                              tween: Tween(begin: 0, end: displayProgress.clamp(0.0, 1.0)),
-                              builder: (ctx, animProgress, __) => FractionallySizedBox(
-                                widthFactor: animProgress,
-                                child: AnimatedContainer(
+                            return Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [
+                                // Background track
+                                AnimatedContainer(
                                   duration: animDur,
                                   curve: Curves.easeOut,
                                   height: pbHeight,
                                   decoration: BoxDecoration(
-                                    color: pbColor,
+                                    color: Colors.white.withValues(alpha: 0.18),
                                     borderRadius: radius,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: pbColor.withValues(
-                                            alpha: _isDragging ? 0.5 : 0.35),
-                                        blurRadius: _isDragging ? 12 : 8,
-                                        spreadRadius: 1,
-                                      ),
-                                    ],
                                   ),
                                 ),
-                              ),
-                            ),
-                            // Thumb — respects visibility/size/color settings
-                            if (pbThumbVisible)
-                              Positioned(
-                                left: ((trackWidth * displayProgress.clamp(0.0, 1.0)) - thumbHalf)
-                                    .clamp(0.0, trackWidth - thumbSize),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                curve: Curves.easeOut,
-                                width: thumbSize,
-                                height: thumbSize,
-                                decoration: BoxDecoration(
-                                  color: pbThumbColor,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: pbColor,
-                                    width: 2,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: _isDragging ? 0.3 : 0.2,
+                                // Active track — animated width
+                                TweenAnimationBuilder<double>(
+                                  duration:
+                                      pbAnim && !_isDragging && !_waitingForSeek
+                                          ? const Duration(milliseconds: 200)
+                                          : Duration.zero,
+                                  curve: Curves.linear,
+                                  tween: Tween(
+                                      begin: 0,
+                                      end: displayProgress.clamp(0.0, 1.0)),
+                                  builder: (ctx, animProgress, __) =>
+                                      FractionallySizedBox(
+                                    widthFactor: animProgress,
+                                    child: AnimatedContainer(
+                                      duration: animDur,
+                                      curve: Curves.easeOut,
+                                      height: pbHeight,
+                                      decoration: BoxDecoration(
+                                        color: pbColor,
+                                        borderRadius: radius,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: pbColor.withValues(
+                                                alpha:
+                                                    _isDragging ? 0.5 : 0.35),
+                                            blurRadius: _isDragging ? 12 : 8,
+                                            spreadRadius: 1,
+                                          ),
+                                        ],
                                       ),
-                                      blurRadius: 12,
-                                      spreadRadius: 2,
                                     ),
-                                  ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
+                                // Thumb — respects visibility/size/color settings
+                                if (pbThumbVisible)
+                                  Positioned(
+                                    left: ((trackWidth *
+                                                displayProgress.clamp(
+                                                    0.0, 1.0)) -
+                                            thumbHalf)
+                                        .clamp(0.0, trackWidth - thumbSize),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 150),
+                                      curve: Curves.easeOut,
+                                      width: thumbSize,
+                                      height: thumbSize,
+                                      decoration: BoxDecoration(
+                                        color: pbThumbColor,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: pbColor,
+                                          width: 2,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(
+                                              alpha: _isDragging ? 0.3 : 0.2,
+                                            ),
+                                            blurRadius: 12,
+                                            spreadRadius: 2,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         );
                       },
                     ),
@@ -3911,7 +3994,14 @@ class _PlaybackControls extends StatelessWidget {
         p.currentSong?.starred == true,
       ),
       builder: (context, data, _) {
-        final (isPlaying, shuffleEnabled, hasNext, repeatMode, hasPrevious, isStarred) = data;
+        final (
+          isPlaying,
+          shuffleEnabled,
+          hasNext,
+          repeatMode,
+          hasPrevious,
+          isStarred
+        ) = data;
         final provider = context.read<PlayerProvider>();
 
         return Row(
@@ -4025,7 +4115,8 @@ class _BottomToolbar extends StatelessWidget {
                           children: [
                             const SizedBox(height: 8),
                             Container(
-                              width: 36, height: 5,
+                              width: 36,
+                              height: 5,
                               decoration: BoxDecoration(
                                 color: AppTheme.darkDivider,
                                 borderRadius: BorderRadius.circular(2.5),
@@ -4035,7 +4126,8 @@ class _BottomToolbar extends StatelessWidget {
                             Text(
                               AppLocalizations.of(ctx)!.sleepTimer,
                               style: const TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.bold,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
                                 color: Colors.white,
                               ),
                             ),
@@ -4066,18 +4158,20 @@ class _BottomToolbar extends StatelessWidget {
                                         children: [
                                           const Icon(
                                             CupertinoIcons.moon_zzz,
-                                            color: Colors.white54, size: 16,
+                                            color: Colors.white54,
+                                            size: 16,
                                           ),
                                           Expanded(
                                             child: Slider(
                                               value: fadeOutSeconds.toDouble(),
-                                              min: 5, max: 120, divisions: 23,
+                                              min: 5,
+                                              max: 120,
+                                              divisions: 23,
                                               activeColor:
                                                   AppTheme.appleMusicRed,
                                               label: '${fadeOutSeconds}s',
-                                              onChanged: (v) => setSt(
-                                                  () =>
-                                                      fadeOutSeconds = v.round()),
+                                              onChanged: (v) => setSt(() =>
+                                                  fadeOutSeconds = v.round()),
                                             ),
                                           ),
                                           SizedBox(
@@ -4108,24 +4202,20 @@ class _BottomToolbar extends StatelessWidget {
                                 style: const TextStyle(
                                     color: Colors.white54, fontSize: 12),
                               ),
-                              onChanged: (v) =>
-                                  setSt(() => endCurrentSong = v),
+                              onChanged: (v) => setSt(() => endCurrentSong = v),
                             ),
                             const Divider(color: Colors.white12, height: 8),
                             ...[
                               (
-                                AppLocalizations.of(ctx)!
-                                    .sleepTimerMinutes(15),
+                                AppLocalizations.of(ctx)!.sleepTimerMinutes(15),
                                 const Duration(minutes: 15),
                               ),
                               (
-                                AppLocalizations.of(ctx)!
-                                    .sleepTimerMinutes(30),
+                                AppLocalizations.of(ctx)!.sleepTimerMinutes(30),
                                 const Duration(minutes: 30),
                               ),
                               (
-                                AppLocalizations.of(ctx)!
-                                    .sleepTimerMinutes(45),
+                                AppLocalizations.of(ctx)!.sleepTimerMinutes(45),
                                 const Duration(minutes: 45),
                               ),
                               (
@@ -4175,8 +4265,7 @@ class _BottomToolbar extends StatelessWidget {
                                   context: context,
                                   builder: (dlgCtx) => StatefulBuilder(
                                     builder: (dlgCtx, dlgSetSt) => AlertDialog(
-                                      backgroundColor:
-                                          AppTheme.darkSurface,
+                                      backgroundColor: AppTheme.darkSurface,
                                       title: Text(
                                         AppLocalizations.of(dlgCtx)!
                                             .customSleepTimer,
@@ -4200,8 +4289,7 @@ class _BottomToolbar extends StatelessWidget {
                                             min: 1,
                                             max: 180,
                                             divisions: 179,
-                                            activeColor:
-                                                AppTheme.appleMusicRed,
+                                            activeColor: AppTheme.appleMusicRed,
                                             onChanged: (v) => dlgSetSt(
                                                 () => minutes = v.round()),
                                           ),
@@ -4212,8 +4300,7 @@ class _BottomToolbar extends StatelessWidget {
                                           onPressed: () =>
                                               Navigator.pop(dlgCtx),
                                           child: Text(
-                                            AppLocalizations.of(dlgCtx)!
-                                                .cancel,
+                                            AppLocalizations.of(dlgCtx)!.cancel,
                                             style: const TextStyle(
                                                 color: Colors.white54),
                                           ),
@@ -4232,8 +4319,7 @@ class _BottomToolbar extends StatelessWidget {
                                                 .showSnackBar(
                                               SnackBar(
                                                 content: Text(
-                                                  AppLocalizations.of(
-                                                          context)!
+                                                  AppLocalizations.of(context)!
                                                       .sleepTimerSetFor(
                                                     AppLocalizations.of(
                                                             context)!
@@ -4241,16 +4327,15 @@ class _BottomToolbar extends StatelessWidget {
                                                             minutes),
                                                   ),
                                                 ),
-                                                duration: const Duration(
-                                                    seconds: 2),
+                                                duration:
+                                                    const Duration(seconds: 2),
                                               ),
                                             );
                                           },
                                           child: Text(
                                             AppLocalizations.of(dlgCtx)!.set,
                                             style: const TextStyle(
-                                                color:
-                                                    AppTheme.appleMusicRed),
+                                                color: AppTheme.appleMusicRed),
                                           ),
                                         ),
                                       ],
@@ -4292,8 +4377,7 @@ class _BottomToolbar extends StatelessWidget {
               size: 22,
             ),
             padding: const EdgeInsets.all(8),
-            constraints:
-                const BoxConstraints(minWidth: 40, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
         ),
         // Clip 40s (video shots)
@@ -4317,8 +4401,7 @@ class _BottomToolbar extends StatelessWidget {
         Selector<PlayerProvider, bool>(
           selector: (_, p) => p.shuffleEnabled,
           builder: (context, shuffleEnabled, _) => IconButton(
-            onPressed: () =>
-                context.read<PlayerProvider>().toggleShuffle(),
+            onPressed: () => context.read<PlayerProvider>().toggleShuffle(),
             icon: Icon(
               CupertinoIcons.shuffle,
               color: shuffleEnabled
@@ -4327,8 +4410,7 @@ class _BottomToolbar extends StatelessWidget {
               size: 22,
             ),
             padding: const EdgeInsets.all(8),
-            constraints:
-                const BoxConstraints(minWidth: 40, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
         ),
       ],
@@ -4661,10 +4743,12 @@ class _QueueSheetState extends State<_QueueSheet> {
                           child: Text(
                             AppLocalizations.of(context)!.playingNext,
                             textAlign: TextAlign.center,
-                            style:
-                                Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                      color: Colors.white,
-                                    ),
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineMedium
+                                ?.copyWith(
+                                  color: Colors.white,
+                                ),
                           ),
                         ),
                       ],
@@ -4829,7 +4913,8 @@ class _SimilarTracksSectionState extends State<_SimilarTracksSection> {
     });
 
     try {
-      final subsonicService = Provider.of<SubsonicService>(context, listen: false);
+      final subsonicService =
+          Provider.of<SubsonicService>(context, listen: false);
       final similar = await subsonicService.getSimilarSongs(
         widget.song.id,
         count: 10,
@@ -4859,7 +4944,8 @@ class _SimilarTracksSectionState extends State<_SimilarTracksSection> {
           child: SizedBox(
             width: 20,
             height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white54),
+            child: CircularProgressIndicator(
+                strokeWidth: 2, color: Colors.white54),
           ),
         ),
       );
@@ -4897,10 +4983,10 @@ class _SimilarTracksSectionState extends State<_SimilarTracksSection> {
                 song: track,
                 onTap: () {
                   context.read<PlayerProvider>().playSong(
-                    track,
-                    playlist: _similarTracks,
-                    startIndex: index,
-                  );
+                        track,
+                        playlist: _similarTracks,
+                        startIndex: index,
+                      );
                 },
                 onLike: () {
                   context.read<PlayerProvider>().toggleFavoriteForSong(track);
@@ -4935,7 +5021,8 @@ class _SimilarTrackItem extends StatelessWidget {
       } else if (isLocalFilePath(ca)) {
         coverUrl = ca;
       } else {
-        final subsonicService = Provider.of<SubsonicService>(context, listen: false);
+        final subsonicService =
+            Provider.of<SubsonicService>(context, listen: false);
         coverUrl = subsonicService.getCoverArtUrl(ca, size: 100);
       }
     }
@@ -5014,8 +5101,12 @@ class _SimilarTrackItem extends StatelessWidget {
             IconButton(
               onPressed: onLike,
               icon: Icon(
-                song.starred == true ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-                color: song.starred == true ? AppTheme.appleMusicRed : Colors.white.withValues(alpha: 0.5),
+                song.starred == true
+                    ? CupertinoIcons.heart_fill
+                    : CupertinoIcons.heart,
+                color: song.starred == true
+                    ? AppTheme.appleMusicRed
+                    : Colors.white.withValues(alpha: 0.5),
                 size: 16,
               ),
               padding: EdgeInsets.zero,
@@ -5027,4 +5118,3 @@ class _SimilarTrackItem extends StatelessWidget {
     );
   }
 }
-

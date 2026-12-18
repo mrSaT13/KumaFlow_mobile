@@ -176,39 +176,148 @@ class AudiobookshelfService {
         'lastUpdate': p['last_update'] ?? 0,
       };
 
+  static double _asDouble(dynamic v, [double fallback = 0]) {
+    if (v is num) return v.toDouble();
+    return double.tryParse('${v ?? ''}') ?? fallback;
+  }
+
+  static String _personName(dynamic v) {
+    if (v is Map) {
+      return '${v['name'] ?? v['author'] ?? v['title'] ?? ''}'.trim();
+    }
+    return '${v ?? ''}'.trim();
+  }
+
+  static String _joinPeople(dynamic v) {
+    if (v is List) {
+      return v.map(_personName).where((e) => e.isNotEmpty).join(', ');
+    }
+    if (v is String) return v.trim();
+    return _personName(v);
+  }
+
+  static List<String> _stringList(dynamic v) {
+    if (v is List) {
+      return v.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
+    }
+    if (v is String && v.trim().isNotEmpty) return [v.trim()];
+    return const [];
+  }
+
   /// Нормализованная книга мозга -> прежняя ABS-форма, чтобы экраны книг
   /// (главная, список, детали, загрузка) работали без переписывания.
+  /// Понимает и нормализованный ответ мозга, и вложенный ответ ABS
+  /// (`libraryItem.media.metadata`, `mediaProgress`) — иначе на главной
+  /// получались карточки «Unknown» без обложек.
   Map<String, dynamic> _brainBookToAbs(Map<String, dynamic> raw,
       {bool detail = false}) {
-    final id = raw['id']?.toString() ?? '';
-    final dur = (raw['duration_sec'] as num?)?.toDouble() ?? 0;
-    final progRaw = raw['progress'];
-    final p = progRaw is Map
-        ? Map<String, dynamic>.from(progRaw)
+    final liRaw = raw['libraryItem'];
+    final li = liRaw is Map ? Map<String, dynamic>.from(liRaw) : raw;
+    final mediaRaw = li['media'] ?? raw['media'];
+    final mediaIn = mediaRaw is Map
+        ? Map<String, dynamic>.from(mediaRaw)
         : <String, dynamic>{};
-    final cur = (p['current_sec'] as num?)?.toDouble() ?? 0;
-    final frac = (p['fraction'] as num?)?.toDouble() ?? 0;
-    final fin = p['is_finished'] == true;
+    final metaRaw = mediaIn['metadata'] ?? raw['metadata'] ?? li['metadata'];
+    final meta = metaRaw is Map
+        ? Map<String, dynamic>.from(metaRaw)
+        : <String, dynamic>{};
 
-    final author = raw['author']?.toString() ?? '';
-    final narrator = raw['narrator']?.toString() ?? '';
-    final seriesRaw = raw['series'];
-    final seriesList = seriesRaw is List ? seriesRaw : const [];
-    final genresRaw = raw['genres'];
-    final genresList = genresRaw is List ? genresRaw : const [];
+    var id = (raw['id'] ??
+            raw['libraryItemId'] ??
+            li['id'] ??
+            mediaIn['libraryItemId'] ??
+            '')
+        .toString();
+    final rawTitle =
+        '${raw['title'] ?? meta['title'] ?? li['title'] ?? ''}'.trim();
+    final title = rawTitle.isEmpty ? 'Unknown' : rawTitle;
+
+    final author = _joinPeople(raw['author']).isNotEmpty
+        ? _joinPeople(raw['author'])
+        : (_joinPeople(meta['authorName']).isNotEmpty
+            ? _joinPeople(meta['authorName'])
+            : (_joinPeople(meta['authors']).isNotEmpty
+                ? _joinPeople(meta['authors'])
+                : _joinPeople(meta['author'] ?? li['author'])));
+    final narrator = _joinPeople(raw['narrator']).isNotEmpty
+        ? _joinPeople(raw['narrator'])
+        : (_joinPeople(meta['narratorName']).isNotEmpty
+            ? _joinPeople(meta['narratorName'])
+            : _joinPeople(meta['narrators']));
+
+    final seriesList = _stringList(raw['series']).isNotEmpty
+        ? _stringList(raw['series'])
+        : _stringList(meta['series'] ?? meta['seriesName']);
+    final genresList = _stringList(raw['genres']).isNotEmpty
+        ? _stringList(raw['genres'])
+        : _stringList(meta['genres'] ?? meta['genre']);
+
+    final prog = <String, dynamic>{};
+    for (final cand in [
+      raw['progress'],
+      raw['mediaProgress'],
+      raw['userMediaProgress'],
+      li['mediaProgress'],
+      li['userMediaProgress'],
+      mediaIn['mediaProgress'],
+    ]) {
+      if (cand is Map) prog.addAll(Map<String, dynamic>.from(cand));
+    }
+    if (id.isEmpty) {
+      id = '${prog['libraryItemId'] ?? prog['itemId'] ?? ''}';
+    }
+
+    var dur = _asDouble(
+        raw['duration_sec'] ?? raw['duration'] ?? mediaIn['duration'], 0);
+    if (dur <= 0) {
+      dur = _asDouble(prog['duration_sec'] ?? prog['duration'], 0);
+    }
+    final cur = _asDouble(
+      prog['current_sec'] ??
+          prog['currentTime'] ??
+          prog['current_time'] ??
+          raw['current_sec'] ??
+          raw['currentTime'],
+      0,
+    );
+    var frac = _asDouble(
+      prog['fraction'] ??
+          prog['progress'] ??
+          raw['fraction'] ??
+          raw['progress'],
+      0,
+    );
+    if (frac > 1 && dur > 0) frac = frac / dur;
+    if (frac <= 0 && dur > 0 && cur > 0) frac = cur / dur;
+    final fin = prog['is_finished'] == true ||
+        prog['isFinished'] == true ||
+        raw['is_finished'] == true ||
+        raw['isFinished'] == true;
+    final lastUpdate = (prog['last_update'] ??
+            prog['lastUpdate'] ??
+            raw['last_update'] ??
+            raw['lastUpdate'] ??
+            0)
+        .toString();
+
+    final authorsOut = author.isEmpty
+        ? const <Map<String, String>>[]
+        : author
+            .split(', ')
+            .where((e) => e.isNotEmpty)
+            .map((n) => {'name': n})
+            .toList();
     final metadata = <String, dynamic>{
-      'title': raw['title']?.toString() ?? 'Unknown',
+      'title': title,
       'authorName': author,
       'author': author,
-      'authors': author.isEmpty
-          ? const []
-          : author.split(', ').map((n) => {'name': n}).toList(),
+      'authors': authorsOut,
       'narratorName': narrator,
       'narrators': narrator.isEmpty ? const [] : [narrator],
-      'description': raw['description']?.toString() ?? '',
-      'publisher': raw['publisher']?.toString() ?? '',
-      'publishedYear': raw['year'],
-      'language': raw['language']?.toString() ?? '',
+      'description': '${raw['description'] ?? meta['description'] ?? ''}',
+      'publisher': '${raw['publisher'] ?? meta['publisher'] ?? ''}',
+      'publishedYear': raw['year'] ?? meta['publishedYear'] ?? meta['year'],
+      'language': '${raw['language'] ?? meta['language'] ?? ''}',
       'genres': genresList,
       'series': seriesList,
     };
@@ -224,14 +333,17 @@ class AudiobookshelfService {
       'duration': dur,
     };
     if (detail) {
-      final rawFiles = raw['audio_files'];
+      final rawFiles = raw['audio_files'] ?? mediaIn['audioFiles'];
       final files = rawFiles is List ? rawFiles : const [];
       media['audioFiles'] = files
           .whereType<Map>()
           .map((f) => <String, dynamic>{
-                'ino': f['id']?.toString() ?? '',
-                'duration': (f['duration_sec'] as num?)?.toDouble() ?? 0,
-                'metadata': {'filename': f['filename']?.toString() ?? ''},
+                'ino': (f['id'] ?? f['ino'])?.toString() ?? '',
+                'duration': _asDouble(f['duration_sec'] ?? f['duration'], 0),
+                'metadata': {
+                  'filename':
+                      '${f['filename'] ?? f['metadata']?['filename'] ?? ''}'
+                },
               })
           .toList();
       if (parts.isNotEmpty) {
@@ -241,9 +353,9 @@ class AudiobookshelfService {
             {
               'id': '${parts[i]['index'] ?? i}',
               'title': parts[i]['title']?.toString() ?? 'Глава ${i + 1}',
-              'start': (parts[i]['start'] as num?)?.toDouble() ?? 0,
-              'end': (parts[i]['end'] as num?)?.toDouble() ?? 0,
-              'duration': (parts[i]['duration'] as num?)?.toDouble() ?? 0,
+              'start': _asDouble(parts[i]['start'], 0),
+              'end': _asDouble(parts[i]['end'], 0),
+              'duration': _asDouble(parts[i]['duration'], 0),
             }
         ];
       }
@@ -251,18 +363,19 @@ class AudiobookshelfService {
     return {
       'id': id,
       'libraryItemId': id,
-      'title': metadata['title'],
+      'title': title,
       'media': media,
       'duration': dur,
-      'addedAt': raw['added_at'] ?? 0,
-      'updatedAt': raw['updated_at'] ?? 0,
+      'addedAt': raw['added_at'] ?? raw['addedAt'] ?? li['addedAt'] ?? 0,
+      'updatedAt':
+          raw['updated_at'] ?? raw['updatedAt'] ?? li['updatedAt'] ?? 0,
       if (detail && parts.isNotEmpty) 'brain_parts': parts,
       'userMediaProgress': {
         'currentTime': cur,
         'duration': dur,
-        'progress': frac,
+        'progress': frac.clamp(0.0, 1.0),
         'isFinished': fin,
-        'lastUpdate': p['last_update'] ?? 0,
+        'lastUpdate': int.tryParse(lastUpdate) ?? _asDouble(lastUpdate, 0),
       },
       'brain': raw,
     };
@@ -423,11 +536,19 @@ class AudiobookshelfService {
         final src = (cont is List && cont.isNotEmpty)
             ? cont
             : (recent is List ? recent : const []);
+        if (src.isNotEmpty) {
+          final first = src.whereType<Map>().isEmpty
+              ? null
+              : Map<String, dynamic>.from(src.whereType<Map>().first);
+          debugPrint('[ABS] home raw=${first?.keys.take(10).toList()} '
+              'title=${first?['title']} nested=${first?['libraryItem'] != null}');
+        }
         return src
             .whereType<Map>()
             .map((b) => _brainBookToAbs(Map<String, dynamic>.from(b)))
             .toList();
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[ABS] continue brain failed: $e');
         return [];
       }
     }
@@ -438,16 +559,26 @@ class AudiobookshelfService {
         .get(url, headers: authHeaders)
         .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) return [];
-    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final decoded = jsonDecode(resp.body);
+    final data = decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{'items': decoded};
     final items = (data['items'] ??
         data['libraryItems'] ??
         data['results'] ??
-        []) as List;
-    final list = items.cast<Map<String, dynamic>>();
+        const []) as List;
+    final list = items
+        .whereType<Map>()
+        .map((b) => _brainBookToAbs(Map<String, dynamic>.from(b)))
+        .toList();
     if (list.isNotEmpty) return list;
     // Fallback: some ABS versions nest under 'data'
-    if (data['data'] is List)
-      return (data['data'] as List).cast<Map<String, dynamic>>();
+    if (data['data'] is List) {
+      return (data['data'] as List)
+          .whereType<Map>()
+          .map((b) => _brainBookToAbs(Map<String, dynamic>.from(b)))
+          .toList();
+    }
     return list;
   }
 

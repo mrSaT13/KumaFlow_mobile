@@ -787,7 +787,15 @@ class LibraryProvider extends ChangeNotifier {
 
         // Phase 2: Songs via search3
         _syncPhase = 'songs';
-        _totalSongsEstimate = albumOffset > 0 ? allAlbums.length * 10 : 50000;
+        // Честная оценка: число песен из кэша БД (после прошлого синка),
+        // а не albums*10 (на 24к альбомов давало фантомные 240к при 84к
+        // реальных треков). Если кэша ещё нет — total=0, баннер покажет
+        // просто «Загрузка песен... N» без ложного знаменателя.
+        int knownSongs = 0;
+        try {
+          knownSongs = await _db.getSongCount();
+        } catch (_) {}
+        _totalSongsEstimate = knownSongs;
         _notifySyncProgress(force: true);
 
         const songPageSize = 200;
@@ -815,6 +823,9 @@ class LibraryProvider extends ChangeNotifier {
             await _db.insertSongsBatch(newSongs);
           }
           _syncedSongs += newSongs.length;
+          if (_syncedSongs > _totalSongsEstimate) {
+            _totalSongsEstimate = _syncedSongs;
+          }
           debugPrint('[LibrarySync] Songs: +${newSongs.length} (total: $_syncedSongs)');
           _notifySyncProgress();
           if (page.length < songPageSize) break;
@@ -852,7 +863,11 @@ class LibraryProvider extends ChangeNotifier {
         // Phase 2: Songs per album — батчами по 5 параллельно + пауза 50-100мс,
         // retry с backoff, стоп при серии серверных ошибок (не кладём сервер).
         _syncPhase = 'songs';
-        _totalSongsEstimate = allAlbums.length * 10;
+        int knownSongsLegacy = 0;
+        try {
+          knownSongsLegacy = await _db.getSongCount();
+        } catch (_) {}
+        _totalSongsEstimate = knownSongsLegacy;
         _notifySyncProgress(force: true);
 
         final albumCount = await _db.getAlbumCount();
@@ -894,6 +909,9 @@ class LibraryProvider extends ChangeNotifier {
                 await _db.insertSongsBatch(newSongs);
               }
               _syncedSongs += newSongs.length;
+              if (_syncedSongs > _totalSongsEstimate) {
+                _totalSongsEstimate = _syncedSongs;
+              }
             }
             _notifySyncProgress();
             // Не душим сервер и даём стриму воздух, особенно если играет.

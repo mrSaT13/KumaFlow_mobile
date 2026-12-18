@@ -87,19 +87,16 @@ List<Song> _deserializeQueueIsolate(List<dynamic> jsonList) =>
     jsonList.map((j) => Song.fromJson(j as Map<String, dynamic>)).toList();
 List<Map<String, dynamic>> _filterLocalSongsIsolate(
     List<Map<String, dynamic>> jsonList) {
-  final kept = jsonList
-      .map((j) => Song.fromJson(j))
-      .where((s) {
-        if (s.isLocal && s.path != null) {
-          try {
-            return File(s.path!).existsSync();
-          } catch (_) {
-            return false;
-          }
-        }
-        return true;
-      })
-      .toList();
+  final kept = jsonList.map((j) => Song.fromJson(j)).where((s) {
+    if (s.isLocal && s.path != null) {
+      try {
+        return File(s.path!).existsSync();
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }).toList();
   return kept.map((s) => s.toJson()).toList();
 }
 
@@ -156,6 +153,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       userNotice.value = msg;
     } catch (_) {}
   }
+
   // Signal guards: one seek-back log per played track; skip-logged tracks
   // must not also count as abandoned when the next song starts.
   String? _seekBackLoggedSongId;
@@ -167,6 +165,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Staged «Применить после текущего трека» (как на ПК v1.14.8): последний
   // выбор побеждает; колбэк съедается один раз при естественном завершении.
   Future<void> Function()? _pendingWaveApply;
+
   /// Метка ручного next/prev. Не булевый флаг: событие currentIndexStream
   /// может прийти позже, чем закончился seek — держим окно 1 с и гасим
   /// метку прямо в обработчике смены индекса.
@@ -209,10 +208,12 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   List<Song> _queue = [];
   int _currentIndex = -1;
+
   /// Имя очереди для шапки (порт songlist.currentPlaylistName с десктопа).
   /// null = неизвестно → шапка решает по радио/волне, иначе «Моя коллекция».
   String? _currentQueueName;
   String? _currentQueueHint;
+
   /// Подпись сида радио («В стиле: X») для publishQueue — чтобы веб и
   /// другой плеер видели тот же сид, что и телефон. Синхронный доступ:
   /// readWaveSeed() асинхронный, а publish идёт из sync-пути.
@@ -264,13 +265,15 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   String? _resolvedArtworkUrl;
 
-  bool _isHttpCover(String? s) => s != null && (s.startsWith('http://') || s.startsWith('https://'));
+  bool _isHttpCover(String? s) =>
+      s != null && (s.startsWith('http://') || s.startsWith('https://'));
 
   String _resolveCoverUrl(String? coverArt, {int size = 300, Song? song}) {
     if (coverArt == null || coverArt.isEmpty) return '';
     if (_isHttpCover(coverArt)) return coverArt;
     if (coverArt.startsWith('abs:')) {
-      return AudiobookshelfService().getCoverUrl(coverArt.substring(4), width: size);
+      return AudiobookshelfService()
+          .getCoverUrl(coverArt.substring(4), width: size);
     }
     // Collab: обложка с сервера-владельца трека.
     if (song != null && song.isRemoteCollab) {
@@ -300,7 +303,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       final f = File('${cacheDir.path}/${_streamCacheName(song)}');
       if (await f.exists()) {
         await f.delete();
-        debugPrint('[Player] deleted truncated stream cache for "${song.title}"');
+        debugPrint(
+            '[Player] deleted truncated stream cache for "${song.title}"');
       }
     } catch (e) {
       debugPrint('[Player] stream cache delete error: $e');
@@ -308,7 +312,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Stream URL с учетом мульти-сервера (трек друга — URL его сервера).
-  Future<String> resolvePlayUrl(Song song) async {    if (song.isLocal == true) return song.path ?? '';
+  Future<String> resolvePlayUrl(Song song) async {
+    if (song.isLocal == true) return song.path ?? '';
     // Книги (ABS локально или через мозг): path уже готовый URL стрима.
     if (song.id.startsWith('abs_') &&
         song.path != null &&
@@ -322,10 +327,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (legacyOffline != null) return 'file://$legacyOffline';
     final tActive =
         _transcodingService.enabled || _transcodingService.smartEnabled;
-    final maxBitRate =
-        tActive ? _transcodingService.currentBitRate : null;
-    final format =
-        tActive ? _transcodingService.format : null;
+    final maxBitRate = tActive ? _transcodingService.currentBitRate : null;
+    final format = tActive ? _transcodingService.format : null;
     try {
       return await _multiServerResolver.resolveStreamUrl(song,
           maxBitRate: maxBitRate, format: format);
@@ -511,7 +514,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _startNowPlayingTimer() {
     _nowPlayingTimer?.cancel();
     _nowPlayingTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
-      if (!_isPlaying || _currentSong == null || _currentSong!.isLocal == true) return;
+      if (!_isPlaying || _currentSong == null || _currentSong!.isLocal == true)
+        return;
       if (_isPodcastSong(_currentSong)) return;
       if (_offlineService.isOfflineMode) return;
       try {
@@ -565,9 +569,7 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _preloadNextTracks();
     } else {
       debugPrint('[Player] network back — soft online refresh');
-      _offlineService
-          .flushPendingScrobbles(_subsonicService)
-          .catchError((e) {
+      _offlineService.flushPendingScrobbles(_subsonicService).catchError((e) {
         debugPrint('Scrobble flush failed: $e');
       });
       notifyListeners();
@@ -1221,7 +1223,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _onSongComplete({bool earlyEnded = false}) async {
     final isPodcast = _isPodcastSong(_currentSong);
-    if (!earlyEnded && !isPodcast && _currentSong != null && _currentSong!.isLocal != true) {
+    if (!earlyEnded &&
+        !isPodcast &&
+        _currentSong != null &&
+        _currentSong!.isLocal != true) {
       _subsonicService.scrobble(_currentSong!.id, submission: true).catchError((
         e,
       ) {
@@ -1229,28 +1234,36 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       });
     }
 
-    if (!earlyEnded && !isPodcast && _currentSong != null && _recommendationService != null) {
+    if (!earlyEnded &&
+        !isPodcast &&
+        _currentSong != null &&
+        _recommendationService != null) {
       _recommendationService!.trackSongPlay(
         _currentSong!,
         durationPlayed: _duration.inSeconds,
         completed: true,
       );
       // Полное прослушивание — и в аналитику «что я слушал уже».
-      unawaited(_recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
+      unawaited(
+          _recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
     } else if (!earlyEnded && isPodcast && _currentSong != null) {
       // Подкасты в музыкальный KumaFlow Brain не пишем, но в аналитику — да.
-      unawaited(_recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
+      unawaited(
+          _recordAnalytics(_currentSong!, _duration.inMilliseconds, true));
     }
     if (!earlyEnded && !isPodcast && _currentSong != null) {
-      _brainEvent(_currentSong!.id, 'complete', positionSec: _duration.inSeconds,
-          artistName: _currentSong!.artist, genre: _currentSong!.genre);
+      _brainEvent(_currentSong!.id, 'complete',
+          positionSec: _duration.inSeconds,
+          artistName: _currentSong!.artist,
+          genre: _currentSong!.genre);
     }
 
     // Auto re-score on a completed listen: update the shared feedback streams
     // and MAB arms so the *next* playlist generation reflects the new listen
     // without regenerating the current queue.
     if (!earlyEnded && _currentSong != null && !_isPodcastSong(_currentSong)) {
-      _behaviorTracker.logComplete(_currentSong!.id, genre: _currentSong!.genre);
+      _behaviorTracker.logComplete(_currentSong!.id,
+          genre: _currentSong!.genre);
       _timeAwareHistory.logPlay(_currentSong!.id, DateTime.now().hour);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (_currentSong!.artistId != null) {
@@ -1294,8 +1307,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_repeatMode == RepeatMode.one ||
         (_repeatMode == RepeatMode.all && _queue.length == 1)) {
       if (_currentSong != null) {
-        _brainEvent(_currentSong!.id, 'replay', positionSec: 0,
-            artistName: _currentSong!.artist, genre: _currentSong!.genre);
+        _brainEvent(_currentSong!.id, 'replay',
+            positionSec: 0,
+            artistName: _currentSong!.artist,
+            genre: _currentSong!.genre);
       }
       await seek(Duration.zero);
       await play();
@@ -1336,8 +1351,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _behaviorTracker.logAbandon(prev.id, played, genre: prev.genre);
       _mlStore.recordAbandon(prev.id);
       _mlService.recordAbandon(prev.id, song: prev);
-      _brainEvent(prev.id, 'abandon', positionSec: played,
-          artistName: prev.artist, genre: prev.genre);
+      _brainEvent(prev.id, 'abandon',
+          positionSec: played, artistName: prev.artist, genre: prev.genre);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (prev.artistId != null) {
         _multiArmedBandit.recordReward(
@@ -1400,8 +1415,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Abandon signal: previous track left at 5–80% without an explicit skip
     // (direct pick / queue jump). Skip-logged tracks are excluded via guard.
     _logAbandonIfNeeded();
-    _brainEvent(song.id, 'play', positionSec: initialPosition?.inSeconds ?? 0,
-        artistName: song.artist, genre: song.genre);
+    _brainEvent(song.id, 'play',
+        positionSec: initialPosition?.inSeconds ?? 0,
+        artistName: song.artist,
+        genre: song.genre);
 
     // Jukebox mode: send to server instead of playing locally.
     if (_jukeboxService.enabled) {
@@ -1416,7 +1433,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         startIndex: targetIndex,
       );
       if (_playbackEpoch != playbackEpoch) {
-        try { await _jukeboxService.pause(_subsonicService); } catch (_) {}
+        try {
+          await _jukeboxService.pause(_subsonicService);
+        } catch (_) {}
         return;
       }
       _isPlaying = true;
@@ -1444,11 +1463,13 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           if (seen.add(s.queueKey)) deduped.add(s);
         }
         final sameIds = _queue.length == deduped.length &&
-            _queue.asMap().entries.every(
-                (e) => e.value.queueKey == deduped[e.key].queueKey);
+            _queue
+                .asMap()
+                .entries
+                .every((e) => e.value.queueKey == deduped[e.key].queueKey);
         _queue = deduped;
-        _currentIndex =
-            startIndex ?? deduped.indexWhere((s) => s.queueKey == song.queueKey);
+        _currentIndex = startIndex ??
+            deduped.indexWhere((s) => s.queueKey == song.queueKey);
         if (_currentIndex == -1) _currentIndex = 0;
         if (isNewQueue) _shuffleHistory.clear();
         // Имя очереди: как десктоп setSongList — не терять при том же списке
@@ -1518,7 +1539,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           _offlineService.subsonicUser = cfg.username;
         }
         unawaited(_offlineService
-            .preloadNextSongs(_queue, _currentIndex, subsonicService: _subsonicService)
+            .preloadNextSongs(_queue, _currentIndex,
+                subsonicService: _subsonicService)
             .catchError((e) => debugPrint('[Player] preload failed: $e')));
       } catch (e) {
         debugPrint('[Player] preload setup failed: $e');
@@ -1550,7 +1572,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         if (_audioPlayer.playing) await _audioPlayer.stop();
 
         String playUrl;
-        if (_isPodcastSong(song) && song.path != null && song.path!.startsWith('http')) {
+        if (_isPodcastSong(song) &&
+            song.path != null &&
+            song.path!.startsWith('http')) {
           playUrl = song.path!;
         } else if (song.isLocal == true && song.path != null) {
           // Chromecast cannot fetch file:// — same HTTP trick as DLNA.
@@ -1572,7 +1596,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           if (offlineFallback != null) {
             try {
               await LocalFileServer.instance.start();
-              playUrl = LocalFileServer.instance.urlForFile(offlineFallback) ?? playUrl;
+              playUrl = LocalFileServer.instance.urlForFile(offlineFallback) ??
+                  playUrl;
             } catch (_) {}
           }
         }
@@ -1616,7 +1641,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
             await LocalFileServer.instance.refreshLanIp();
           } catch (_) {}
           String playUrl;
-          if (_isPodcastSong(song) && song.path != null && song.path!.startsWith('http')) {
+          if (_isPodcastSong(song) &&
+              song.path != null &&
+              song.path!.startsWith('http')) {
             playUrl = song.path!;
           } else if (song.isLocal == true && song.path != null) {
             final host = _upnpService.connectedDevice?.location != null
@@ -1652,7 +1679,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
         if (!canContinuePlayback()) {
           _upnpWasPlaying = false;
-          try { await _upnpService.stop(); } catch (_) {}
+          try {
+            await _upnpService.stop();
+          } catch (_) {}
           return;
         }
 
@@ -1686,8 +1715,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
               } else {
                 nextUrl = await _multiServerResolver.resolveStreamUrl(next);
               }
-              final nextMime =
-                  next.contentType ?? UpnpService.mimeTypeFromSuffix(next.suffix);
+              final nextMime = next.contentType ??
+                  UpnpService.mimeTypeFromSuffix(next.suffix);
               unawaited(_upnpService.setNextTrack(
                 url: nextUrl,
                 title: next.title,
@@ -1732,7 +1761,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
                     audioUrl: song.path);
             if (podPath != null) {
               playUrl = Uri.file(podPath).toString();
-            } else if (song.path != null && (song.path!.startsWith('http://') || song.path!.startsWith('https://'))) {
+            } else if (song.path != null &&
+                (song.path!.startsWith('http://') ||
+                    song.path!.startsWith('https://'))) {
               playUrl = song.path!;
             } else if (song.isLocal == true && song.path != null) {
               playUrl = Uri.file(song.path!).toString();
@@ -1761,7 +1792,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           // Build ConcatenatingAudioSource for gapless playback — supports initialPosition for book resume (Lissen)
           final desiredPos = initialPosition;
           try {
-            await _buildAndSetConcatenatingSource(initialIndex: _currentIndex, initialPosition: desiredPos);
+            await _buildAndSetConcatenatingSource(
+                initialIndex: _currentIndex, initialPosition: desiredPos);
           } catch (e) {
             // Android 16 / Media3 first-play workaround
             if (!_hasPlayedOnce) {
@@ -1784,7 +1816,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
             if (desiredPos != null && desiredPos.inMilliseconds > 0) {
               // Small delay to ensure source ready
               await Future.delayed(const Duration(milliseconds: 100));
-              try { await _audioPlayer.seek(desiredPos); } catch (_) {}
+              try {
+                await _audioPlayer.seek(desiredPos);
+              } catch (_) {}
             }
           }
         } else {
@@ -1805,18 +1839,25 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
                 _offlineService.getLocalPath(song.id);
             if (podPath != null) {
               playUrl = Uri.file(podPath).toString();
-            } else if (song.path != null && (song.path!.startsWith('http://') || song.path!.startsWith('https://'))) {
+            } else if (song.path != null &&
+                (song.path!.startsWith('http://') ||
+                    song.path!.startsWith('https://'))) {
               playUrl = song.path!;
             } else if (song.isLocal == true && song.path != null) {
-              final exists = await File(song.path!).exists().timeout(const Duration(seconds: 2), onTimeout: () => false);
-              if (!exists) throw Exception('Local file not found: ${song.path}');
+              final exists = await File(song.path!)
+                  .exists()
+                  .timeout(const Duration(seconds: 2), onTimeout: () => false);
+              if (!exists)
+                throw Exception('Local file not found: ${song.path}');
               playUrl = Uri.file(song.path!).toString();
             } else {
               playUrl = await _multiServerResolver.resolveStreamUrl(song);
             }
           } else if (song.isLocal == true && song.path != null) {
             // Fast fail if local file missing to avoid setUrl hang
-            final exists = await File(song.path!).exists().timeout(const Duration(seconds: 2), onTimeout: () => false);
+            final exists = await File(song.path!)
+                .exists()
+                .timeout(const Duration(seconds: 2), onTimeout: () => false);
             if (!exists) throw Exception('Local file not found: ${song.path}');
             playUrl = Uri.file(song.path!).toString();
           } else if (song.id.startsWith('abs_') &&
@@ -1834,6 +1875,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
               playUrl = await resolvePlayUrl(song);
             }
           }
+          final isAbsDirect = song.id.startsWith('abs_') &&
+              song.path != null &&
+              (song.path!.startsWith('http://') ||
+                  song.path!.startsWith('https://'));
           // Cache remote streams locally so seeking works even when the
           // server transcodes and doesn't support HTTP range requests (#170).
           // Подкасты с локальным файлом тоже идут напрямую через setUrl.
@@ -1845,7 +1890,25 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
                   _offlineService.getPodcastLocalPath(song.id,
                           audioUrl: song.path) !=
                       null);
-          if (song.isLocal == true ||
+          if (isAbsDirect) {
+            final baseSource =
+                AudioSource.uri(Uri.parse(playUrl), tag: song.id);
+            if (song.absStart != null &&
+                song.absEnd != null &&
+                song.absEnd! > song.absStart!) {
+              await _audioPlayer.setAudioSource(
+                ClippingAudioSource(
+                  child: baseSource,
+                  start:
+                      Duration(milliseconds: (song.absStart! * 1000).round()),
+                  end: Duration(milliseconds: (song.absEnd! * 1000).round()),
+                  tag: song.id,
+                ),
+              );
+            } else {
+              await _audioPlayer.setUrl(playUrl);
+            }
+          } else if (song.isLocal == true ||
               isPodcastCached ||
               _offlineService.getLocalPath(song.queueKey) != null ||
               _offlineService.getLocalPath(song.id) != null) {
@@ -1940,7 +2003,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _isPlaying = false;
       _position = Duration.zero;
       _updateAndroidAuto();
-      if (isLocalMissing && _queue.length > 1 && _currentIndex >= 0 && _currentIndex < _queue.length - 1) {
+      if (isLocalMissing &&
+          _queue.length > 1 &&
+          _currentIndex >= 0 &&
+          _currentIndex < _queue.length - 1) {
         // Честно говорим, почему трек не заиграл (раньше — молча 0:00).
         final unavailable = _isNetworkUnplayable(e) &&
             !e.toString().contains('Local file not found');
@@ -1949,15 +2015,42 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
             : '«${song.title}» не найден — пропускаю');
         // Schedule skipNext after current frame to avoid re-entrancy during setAudioSource
         final nextIdx = _currentIndex + 1;
-        debugPrint('[Player] auto-skipping to next track due to unplayable file (index $nextIdx)');
+        debugPrint(
+            '[Player] auto-skipping to next track due to unplayable file (index $nextIdx)');
         Future.microtask(() {
-          // remove unplayable track from queue to prevent loop
+          // Remove unplayable track from queue to prevent loop. ВАЖНО: если
+          // есть concatenating-окно, удаляем и его child — иначе `_queue` и
+          // ExoPlayer playlist расходятся на 1, и gapless-индексы начинают
+          // показывать/играть не тот трек (UI "Quadril", звук "Шаталити").
           try {
-            if (_queue.isNotEmpty && _currentIndex >= 0 && _currentIndex < _queue.length) {
-              final bad = _queue[_currentIndex];
-              if (bad.id == song.id) {
-                _queue.removeAt(_currentIndex);
-                if (_currentIndex >= _queue.length) _currentIndex = _queue.length - 1;
+            final badIdx =
+                _queue.indexWhere((s) => s.queueKey == song.queueKey);
+            if (badIdx >= 0) {
+              _queue.removeAt(badIdx);
+              if (_concatenatingSource != null) {
+                if (badIdx < _windowStart) {
+                  _windowStart--;
+                } else {
+                  final ci = badIdx - _windowStart;
+                  if (ci >= 0 && ci < _concatenatingSource!.length) {
+                    try {
+                      _concatenatingSource!.removeAt(ci);
+                    } catch (e) {
+                      debugPrint(
+                          '[Player] remove bad track from concat failed: $e');
+                    }
+                  }
+                }
+              }
+              if (badIdx < _currentIndex) {
+                _currentIndex--;
+              } else if (badIdx <= _currentIndex) {
+                if (_currentIndex >= _queue.length) {
+                  _currentIndex = _queue.length - 1;
+                }
+                // Следующий трек теперь лежит на месте удалённого: сдвигаем
+                // индекс на 1 назад, чтобы skipNext() попал именно на него.
+                _currentIndex--;
               }
             }
           } catch (_) {}
@@ -1989,7 +2082,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _isPlaying = true;
       notifyListeners();
       _updateAndroidAuto();
-      if (_absBookId != null) { _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch; _startAbsSyncTimer(); }
+      if (_absBookId != null) {
+        _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch;
+        _startAbsSyncTimer();
+      }
       return;
     }
     if (_castService.isConnected) {
@@ -1997,13 +2093,19 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _isPlaying = true;
       notifyListeners();
       _updateAndroidAuto();
-      if (_absBookId != null) { _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch; _startAbsSyncTimer(); }
+      if (_absBookId != null) {
+        _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch;
+        _startAbsSyncTimer();
+      }
     } else if (_upnpService.isConnected) {
       await _upnpService.play();
       _isPlaying = true;
       notifyListeners();
       _updateAndroidAuto();
-      if (_absBookId != null) { _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch; _startAbsSyncTimer(); }
+      if (_absBookId != null) {
+        _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch;
+        _startAbsSyncTimer();
+      }
     } else {
       // After app restart the audio source may not be loaded yet.
       // If we have a current song but the player has no source, prepare it first.
@@ -2025,10 +2127,18 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       _updateAndroidAuto();
       _updateAllServices();
-      if (_absBookId != null) { _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch; _startAbsSyncTimer(); }
-      if (_currentSong != null && _currentSong!.isLocal != true && !_isPodcastSong(_currentSong)) {
+      if (_absBookId != null) {
+        _absPlayingSinceMs = DateTime.now().millisecondsSinceEpoch;
+        _startAbsSyncTimer();
+      }
+      if (_currentSong != null &&
+          _currentSong!.isLocal != true &&
+          !_isPodcastSong(_currentSong)) {
         if (!_offlineService.isOfflineMode) {
-          _subsonicService.scrobble(_currentSong!.id, submission: false).catchError((e) => _offlineService.queueScrobble(_currentSong!.id, submission: false));
+          _subsonicService
+              .scrobble(_currentSong!.id, submission: false)
+              .catchError((e) => _offlineService.queueScrobble(_currentSong!.id,
+                  submission: false));
         }
         _startNowPlayingTimer();
       }
@@ -2166,8 +2276,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _mlService.recordSeekBack(song.id, song: song);
       _timeAwareHistory.logPlay(song.id, DateTime.now().hour);
       _moodDriftDetector.logPositiveInteraction(song.id);
-      _brainEvent(song.id, 'seek_back', positionSec: after.inSeconds,
-          artistName: song.artist, genre: song.genre);
+      _brainEvent(song.id, 'seek_back',
+          positionSec: after.inSeconds,
+          artistName: song.artist,
+          genre: song.genre);
       final mabContext = _multiArmedBandit.getCurrentContext();
       if (song.artistId != null) {
         _multiArmedBandit.recordReward(
@@ -2216,22 +2328,30 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         _isPlayingRadio = false;
         _currentRadioStation = null;
         _isPlaying = false;
-        try { await _audioPlayer.stop(); } catch (_) {}
+        try {
+          await _audioPlayer.stop();
+        } catch (_) {}
         await playSong(nextSong, playlist: _queue, startIndex: idx);
         return;
       } else {
         // Генерим бридж на-лету если очередь пуста
-        if (_recommendationService != null && _libraryProvider != null && _currentRadioStation != null) {
+        if (_recommendationService != null &&
+            _libraryProvider != null &&
+            _currentRadioStation != null) {
           final pool = await _libraryProvider!.getPoolForMix(limit: 700);
           if (pool.isNotEmpty) {
-            final bridge = _recommendationService!.getRadioBridgeQueue(pool, _currentRadioStation!, limit: 5);
+            final bridge = _recommendationService!
+                .getRadioBridgeQueue(pool, _currentRadioStation!, limit: 5);
             if (bridge.isNotEmpty) {
               _isPlayingRadio = false;
               final st = _currentRadioStation;
               _currentRadioStation = null;
               _isPlaying = false;
-              try { await _audioPlayer.stop(); } catch (_) {}
-              debugPrint('[Player] Radio skip bridge → ${bridge.length} tracks for "${st?.name}"');
+              try {
+                await _audioPlayer.stop();
+              } catch (_) {}
+              debugPrint(
+                  '[Player] Radio skip bridge → ${bridge.length} tracks for "${st?.name}"');
               await playSong(bridge.first, playlist: bridge, startIndex: 0);
               return;
             }
@@ -2241,7 +2361,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
     }
-    if (!_isPodcastSong(_currentSong) && _currentSong != null && _recommendationService != null) {
+    if (!_isPodcastSong(_currentSong) &&
+        _currentSong != null &&
+        _recommendationService != null) {
       final played = _position.inSeconds;
       final total = _duration.inSeconds;
       // Дизлайки — только явной кнопкой. Быстрое листание (<15с) — нейтральная
@@ -2259,8 +2381,10 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         _behaviorTracker.logSkip(_currentSong!.id, _position.inSeconds);
         _mlStore.incrementSkipCount(_currentSong!.id, _position.inSeconds);
         _moodDriftDetector.logSkip(_currentSong!.id, _currentSong);
-        _brainEvent(_currentSong!.id, 'skip', positionSec: _position.inSeconds,
-            artistName: _currentSong!.artist, genre: _currentSong!.genre);
+        _brainEvent(_currentSong!.id, 'skip',
+            positionSec: _position.inSeconds,
+            artistName: _currentSong!.artist,
+            genre: _currentSong!.genre);
 
         // Record MAB reward for current artist/genre
         final mabContext = _multiArmedBandit.getCurrentContext();
@@ -2297,7 +2421,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     // Было await: ML-подбор жег главный поток прямо перед сиком (ANR).
-    if (!_isPodcastSong(_currentSong) && _autoDjService.shouldAddSongsFor(_currentIndex, _queue.length, _currentSong)) {
+    if (!_isPodcastSong(_currentSong) &&
+        _autoDjService.shouldAddSongsFor(
+            _currentIndex, _queue.length, _currentSong)) {
       unawaited(_addAutoDjSongs());
     }
 
@@ -2363,8 +2489,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         // Оркестрация на добавлении: плавные переходы без утяжеления генерации.
         List<Song> ordered = songsToAdd;
         try {
-          ordered = PlaylistOrchestrator.orchestrate(
-            songsToAdd, startWith: 'mixed', endWith: 'mixed');
+          ordered = PlaylistOrchestrator.orchestrate(songsToAdd,
+              startWith: 'mixed', endWith: 'mixed');
         } catch (_) {}
         _queue.addAll(ordered);
         // append корректен только когда окно покрывает конец очереди.
@@ -2400,7 +2526,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
         final prev = _queue[idx];
         _isPlayingRadio = false;
         _currentRadioStation = null;
-        try { await _audioPlayer.stop(); } catch (_) {}
+        try {
+          await _audioPlayer.stop();
+        } catch (_) {}
         await playSong(prev, playlist: _queue, startIndex: idx);
         return;
       } else {
@@ -2470,7 +2598,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
           target--;
         }
         if (target < 0) {
-          debugPrint('[Player] offline: no playable track ahead/behind, keep current');
+          debugPrint(
+              '[Player] offline: no playable track ahead/behind, keep current');
           return;
         }
       }
@@ -2489,8 +2618,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Ручной next/prev/tap НЕ должен запускать отложенные пилюли.
     _manualNavigationAt = DateTime.now();
     if (_concatenatingSource != null && _concatHasQueueIndex(queueIndex)) {
-      await _audioPlayer.seek(
-          Duration.zero, index: _queueToConcatIndex(queueIndex));
+      await _audioPlayer.seek(Duration.zero,
+          index: _queueToConcatIndex(queueIndex));
       return;
     }
     await playSong(_queue[queueIndex],
@@ -2544,7 +2673,9 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   void toggleGaplessPlayback() {
     _gaplessEnabled = !_gaplessEnabled;
     _storageService.saveGaplessPlayback(_gaplessEnabled);
-    try { BpmCrossfadeService().syncGaplessCrossfade(gapless: _gaplessEnabled); } catch (_) {}
+    try {
+      BpmCrossfadeService().syncGaplessCrossfade(gapless: _gaplessEnabled);
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -2703,8 +2834,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       _lyricsService.loadLyrics(null);
     } catch (_) {}
 
-    unawaited(_stopClearedPlayback(oldConcatenatingSource,
-        clearJukeboxQueue: true));
+    unawaited(
+        _stopClearedPlayback(oldConcatenatingSource, clearJukeboxQueue: true));
     notifyListeners();
     _updateAllServices();
     _updateAndroidAuto();
@@ -2771,10 +2902,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
       final len = _concatenatingSource!.length;
       // Координаты «до» операции: элемент стоял на oldIndex.
       final fromBefore = _queueToConcatIndex(oldIndex);
-      final bothInside = fromBefore >= 0 &&
-          fromBefore < len &&
-          to >= 0 &&
-          to < len;
+      final bothInside =
+          fromBefore >= 0 && fromBefore < len && to >= 0 && to < len;
       if (bothInside) {
         try {
           _concatenatingSource!.move(fromBefore, to);
@@ -2805,7 +2934,8 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   // ── Gapless playback helpers ───────────────────────────────────────────
 
-  bool _isPodcastSong(Song? s) => s != null && (s.genre == 'Podcast' || s.id.startsWith('podcast:'));
+  bool _isPodcastSong(Song? s) =>
+      s != null && (s.genre == 'Podcast' || s.id.startsWith('podcast:'));
 
   // Gapless-источники: методы — в part player/player_sources.dart.
 
@@ -2961,5 +3091,3 @@ class PlayerProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Control-only devices (Garmin watch, etc.) don't set this flag.
   bool _isA2dpAudioActive = false;
 }
-
-

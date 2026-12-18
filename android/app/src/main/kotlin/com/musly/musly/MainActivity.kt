@@ -39,6 +39,9 @@ class MainActivity : AudioServiceFragmentActivity() {
         // Register equalizer plugin: real system EQ on the player session
         EqualizerPlugin.registerWith(flutterEngine)
 
+        // Register visualizer plugin: live FFT bands for the V3 wave shader
+        AudioVisualizerPlugin.registerWith(flutterEngine)
+
         // Register Dolby Atmos plugin for device-capability detection
         DolbyAtmosPlugin.registerWith(flutterEngine, this)
 

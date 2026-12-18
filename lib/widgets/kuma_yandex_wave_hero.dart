@@ -13,6 +13,7 @@ import '../services/kumaflow_brain/kumaflow_brain_catalog.dart';
 import '../services/kumaflow_brain/kumaflow_brain_mapper.dart';
 import '../services/kumaflow_brain/kumaflow_brain_wave_resolver.dart';
 import '../services/subsonic_service.dart';
+import '../services/ml_service.dart';
 import '../services/ml/audio_features_cache.dart';
 import '../services/player_ui_settings_service.dart';
 import '../services/wave_ai_comment.dart';
@@ -35,6 +36,7 @@ class KumaYandexWaveHero extends StatefulWidget {
   final VoidCallback? onShuffle;
   final VoidCallback? onCustomize;
   final bool isGenerating;
+
   /// Высота экрана под шапкой (от экрана главной): hero занимает её целиком,
   /// чтобы на первом экране не было видно «обреза» следующей секции.
   final double? viewportHeight;
@@ -94,9 +96,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     try {
       final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
       if (bridge.isActive && !bridge.isOfflineNow) {
-        seed = await bridge
-            .fetchWaveSeed()
-            .timeout(const Duration(seconds: 4));
+        seed = await bridge.fetchWaveSeed().timeout(const Duration(seconds: 4));
       }
     } catch (_) {}
     seed ??= await readWaveSeed();
@@ -124,44 +124,75 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     return raw;
   }
 
-  Color _makeVivid(Color c) {
+  /// Реальный цвет обложки без «вытягивания» в яркий случайный оттенок:
+  /// чёрный/серый остаётся нейтральным, янтарный/неоново-красный — как есть.
+  Color _normalizeCoverColor(Color c) {
     final hsl = HSLColor.fromColor(c);
-    final s = hsl.saturation < 0.30
-        ? 0.65
-        : hsl.saturation.clamp(0.52, 0.92);
-    final l = hsl.lightness.clamp(0.40, 0.62);
+    if (hsl.saturation < 0.16) {
+      // Чёрный чуть приподнимаем до «чернильного», иначе на тёмном фоне
+      // он полностью сливается с фоном.
+      final l = hsl.lightness.clamp(0.06, 0.93).toDouble();
+      return HSLColor.fromAHSL(1, hsl.hue, 0.0, l).toColor();
+    }
+    final s = hsl.saturation.clamp(0.22, 1.0).toDouble();
+    final l = hsl.lightness.clamp(0.16, 0.84).toDouble();
     return hsl.withSaturation(s).withLightness(l).toColor();
   }
 
-  Color _shiftColor(Color base, double deg) {
-    final hsl = HSLColor.fromColor(base);
-    return _makeVivid(hsl
-        .withHue((hsl.hue + deg) % 360)
-        .toColor());
+  bool _colorClose(Color a, Color b) {
+    final ha = HSLColor.fromColor(a);
+    final hb = HSLColor.fromColor(b);
+    final dL = (ha.lightness - hb.lightness).abs();
+    final aNeutral = ha.saturation < 0.16;
+    final bNeutral = hb.saturation < 0.16;
+    if (aNeutral && bNeutral) return dL < 0.12;
+    if (aNeutral != bNeutral) return false;
+    final rawDh = (ha.hue - hb.hue).abs() % 360;
+    final dh = rawDh > 180 ? 360 - rawDh : rawDh;
+    return dh < 20 && dL < 0.20 && (ha.saturation - hb.saturation).abs() < 0.35;
   }
 
-  /// Собираем ровно 4 цвета для градиентной анимации: из обложки/жанра/
-  /// хеша трека + 4-й подтягиваем к акцентному цвету темы (соседний оттенок).
+  /// Собираем ровно 4 цвета для градиентной анимации: реальные цвета обложки
+  /// (включая чёрный/тёмный и насыщенный янтарный/неоново-красный), а
+  /// недостающие добираем соседними оттенками от базового цвета.
   List<Color> _completePalette(List<Color> raw, Color themeAccent) {
-    final base = raw.isNotEmpty ? _makeVivid(raw.first) : const Color(0xFF7C3AED);
-    const shifts = [0.0, 24.0, -34.0, 52.0];
     final out = <Color>[];
-    for (var i = 0; i < 4; i++) {
-      if (raw.length > i) {
-        out.add(_makeVivid(raw[i]));
-      } else {
-        out.add(_shiftColor(base, shifts[i]));
-      }
+    for (final c in raw) {
+      final n = _normalizeCoverColor(c);
+      if (!out.any((e) => _colorClose(e, n))) out.add(n);
+      if (out.length >= 4) break;
     }
-    out[3] = _makeVivid(Color.lerp(out[3], themeAccent, 0.30)!);
+    if (out.isEmpty) out.add(_normalizeCoverColor(themeAccent));
+    final seed = out.first;
+    final hsl = HSLColor.fromColor(seed);
+    final neutral = hsl.saturation < 0.16;
+    const hueShifts = [24.0, -34.0, 52.0, 12.0, -20.0, 70.0, -60.0];
+    int step = 0;
+    while (out.length < 4 && step < 16) {
+      Color c;
+      if (neutral) {
+        // Для чёрной/тёмно-серой обложки даём диапазон графита и серебра,
+        // чтобы чёрный не растворялся в тёмном фоне шейдера.
+        const darkSteps = [0.22, 0.38, 0.58];
+        final l = hsl.lightness < 0.30
+            ? darkSteps[step % darkSteps.length]
+            : (hsl.lightness + 0.12 * (step + 1));
+        c = HSLColor.fromAHSL(1, hsl.hue, 0.0, l.clamp(0.06, 0.94).toDouble())
+            .toColor();
+      } else {
+        final shift = hueShifts[step % hueShifts.length];
+        final lDelta = (step.isEven ? -0.06 : 0.08) * ((step ~/ 2) + 1);
+        final l = (hsl.lightness + lDelta).clamp(0.22, 0.78).toDouble();
+        c = _normalizeCoverColor(
+            hsl.withHue((hsl.hue + shift) % 360).withLightness(l).toColor());
+      }
+      if (!out.any((e) => _colorClose(e, c))) out.add(c);
+      step++;
+    }
+    while (out.length < 4) {
+      out.add(out.last);
+    }
     return out;
-  }
-
-  bool _hueClose(Color a, Color b, [double tol = 18]) {
-    final ha = HSLColor.fromColor(a).hue;
-    final hb = HSLColor.fromColor(b).hue;
-    final d = (ha - hb).abs();
-    return d < tol || (360 - d) < tol;
   }
 
   Future<List<Color>?> _ensureCoverPalette(
@@ -180,21 +211,41 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
         NetworkImage(url),
         size: const Size(48, 48),
         maximumColorCount: 8,
+        filters: const [],
       ).timeout(const Duration(seconds: 6));
-      final cands = <Color?>[
-        pg.vibrantColor?.color,
-        pg.lightVibrantColor?.color,
-        pg.dominantColor?.color,
-        pg.darkVibrantColor?.color,
-        pg.mutedColor?.color,
-        pg.lightMutedColor?.color,
-      ].whereType<Color>().toList();
+      final cands = <Color>[];
+      void add(Color? c, {bool force = false}) {
+        if (c == null) return;
+        if (!force) {
+          final hsl = HSLColor.fromColor(c);
+          // Мягкий аналог полезного фильтра: не тащим в волну почти-белые
+          // блики/фон (но доминанту обложки оставляем даже белую).
+          if (hsl.lightness >= 0.94 && hsl.saturation < 0.12) return;
+        }
+        cands.add(c);
+      }
+
+      // Доминанта (в т.ч. чёрный фон) + фактические свотчи обложки по
+      // населённости, затем категории: чёрный/янтарный/неоновый не теряются.
+      add(pg.dominantColor?.color, force: true);
+      for (final pc in pg.paletteColors.take(16)) {
+        add(pc.color);
+      }
+      add(pg.vibrantColor?.color);
+      add(pg.darkVibrantColor?.color);
+      add(pg.lightVibrantColor?.color);
+      add(pg.darkMutedColor?.color);
+      add(pg.mutedColor?.color);
+      add(pg.lightMutedColor?.color);
+
       if (cands.isEmpty) return null;
       final distinct = <Color>[];
       for (final c in cands) {
-        if (!distinct.any((e) => _hueClose(e, c))) distinct.add(c);
-        if (distinct.length >= 3) break;
+        final n = _normalizeCoverColor(c);
+        if (!distinct.any((e) => _colorClose(e, n))) distinct.add(n);
+        if (distinct.length >= 4) break;
       }
+      if (distinct.isEmpty) return null;
       final palette = _completePalette(distinct, themeAccent);
       _coverPaletteCache[cover] = palette;
       if (_coverPaletteCache.length > 80) {
@@ -365,19 +416,21 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
           continue;
         }
         try {
-          final res = await client.waveContinue(
-            userId: bridge.settings.userId,
-            queue: const [],
-            count: 20,
-            settings: card.settings,
-            cardId: card.cardId,
-            decade: card.decade,
-            playlistName: card.playlistName,
-            baseSeed: card.baseSeed,
-            rebuildReason: 'settings_change',
-            changeReason: 'catalog_prefetch',
-            device: bridge.ownDeviceId,
-          ).timeout(const Duration(seconds: 60));
+          final res = await client
+              .waveContinue(
+                userId: bridge.settings.userId,
+                queue: const [],
+                count: 20,
+                settings: card.settings,
+                cardId: card.cardId,
+                decade: card.decade,
+                playlistName: card.playlistName,
+                baseSeed: card.baseSeed,
+                rebuildReason: 'settings_change',
+                changeReason: 'catalog_prefetch',
+                device: bridge.ownDeviceId,
+              )
+              .timeout(const Duration(seconds: 60));
           final tracks = KumaFlowBrainMapper.parseWaveTracks(res);
           if (tracks.isNotEmpty) {
             final resolved = await KumaFlowBrainWaveResolver(subsonic)
@@ -531,8 +584,7 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
     // Компактные капсулы волны: меньше и аккуратнее прежних крупных шаров.
     final arcByW = size.width * 0.31;
     final arcByH = cardHeight * 0.24;
-    final arcMaxD =
-        (arcByW < arcByH ? arcByW : arcByH).clamp(92.0, 132.0);
+    final arcMaxD = (arcByW < arcByH ? arcByW : arcByH).clamp(92.0, 132.0);
     final arcH = arcMaxD + 48;
     final bottomPad = arcMaxD + 40;
 
@@ -556,7 +608,8 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
             ? cur
             : (cur ?? (waveSongs.isNotEmpty ? waveSongs.first : null));
         _scheduleTrackMeta(commentSong, themeAccent);
-        final palette = _paletteForTrack(commentSong, widget.songs, themeAccent);
+        final palette =
+            _paletteForTrack(commentSong, widget.songs, themeAccent);
         final accent = palette.first;
         final isThisWavePlaying = isWavePlayingNow(
           isPlaying: player.isPlaying,
@@ -648,15 +701,21 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                     // Вид волны (V1/V2/V3) работает и в V_K Vibe:
                     // V3 — живой шейдер vibe, V2 — блобы, V1 — статичный градиент.
                     if (variant == 'v3') {
-                      return VibeWaveBackground(
-                        accent: accent,
-                        palette: palette,
-                        genre: commentSong?.genre,
-                        energy: _energy,
-                        bpm: _bpm,
-                        isPlaying: player.isPlaying,
-                        dark: true,
-                        fallback: fallback,
+                      return Selector<MLService, bool?>(
+                        selector: (_, ml) => commentSong == null
+                            ? null
+                            : ml.ratings[commentSong.id]?.like,
+                        builder: (_, like, __) => VibeWaveBackground(
+                          accent: accent,
+                          palette: palette,
+                          genre: commentSong?.genre,
+                          energy: _energy,
+                          bpm: _bpm,
+                          isPlaying: player.isPlaying,
+                          dark: true,
+                          like: like,
+                          fallback: fallback,
+                        ),
                       );
                     }
                     if (variant == 'v1') {
@@ -817,9 +876,8 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                                   text: _cards.isEmpty
                                       ? 'Локальный набор · обновить из KumaFlow Brain'
                                       : 'Капсулы из KumaFlow Brain',
-                                  onTap: _cards.isEmpty
-                                      ? _retryCatalogNow
-                                      : null,
+                                  onTap:
+                                      _cards.isEmpty ? _retryCatalogNow : null,
                                 ),
                               ],
                             ),
@@ -845,12 +903,11 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                                 child: Container(
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
-                                    color: Colors.white
-                                        .withValues(alpha: 0.12),
+                                    color: Colors.white.withValues(alpha: 0.12),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: Colors.white
-                                          .withValues(alpha: 0.16),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.16),
                                     ),
                                   ),
                                   child: const Icon(
@@ -880,211 +937,210 @@ class _KumaYandexWaveHeroState extends State<KumaYandexWaveHero> {
                   ),
                 ),
               ] else ...[
-              Padding(
-                padding: EdgeInsets.fromLTRB(20, 18, 20, bottomPad),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Builder(
-                            builder: (_) {
-                              final heroTitle = _heroTitle(player);
-                              return Text(
-                                heroTitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: heroTitle.length > 22 ? 21 : 28,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.8,
-                                  height: 1.08,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        if (widget.onCustomize != null)
-                          GestureDetector(
-                            onTap: widget.onCustomize,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.tune_rounded,
-                                      color: Colors.white, size: 15),
-                                  SizedBox(width: 5),
-                                  Text('Настроить',
-                                      style: TextStyle(
-                                          color: Colors.white, fontSize: 12)),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const Spacer(),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: GestureDetector(
-                        onTap: isThisWavePlaying
-                            ? player.pause
-                            : widget.onPlay,
-                        child: Container(
-                          width: 72,
-                          height: 72,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 12,
-                                  offset: Offset(0, 4)),
-                            ],
-                          ),
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
-                            child: widget.isGenerating
-                                ? const SizedBox(
-                                    key: ValueKey('gen'),
-                                    width: 30,
-                                    height: 30,
-                                    child: Center(
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 3,
-                                          color: Colors.black),
-                                    ),
-                                  )
-                                : Icon(
-                                    isThisWavePlaying
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    key: ValueKey(isThisWavePlaying),
-                                    color: Colors.black,
-                                    size: 40,
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.14),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.auto_awesome_rounded,
-                              color: Colors.white, size: 14),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _commentLoading || _comment.isEmpty
-                                ? 'AI подбирает комментарий…'
-                                : _comment,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.82),
-                              fontSize: 12,
-                              height: 1.25,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (!isDark) const SizedBox.shrink(),
-                  ],
-                ),
-              ),
-              // Подпись источника: серверные капсулы (каталог KumaFlow Brain)
-              // или встроенный локальный набор. Локальный можно обновить тапом.
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: arcMaxD + 4,
-                child: Center(
-                  child: GestureDetector(
-                    onTap: _cards.isEmpty ? _retryCatalogNow : null,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.10)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, 18, 20, bottomPad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            _cards.isEmpty
-                                ? Icons.offline_bolt_rounded
-                                : Icons.auto_awesome_rounded,
-                            size: 11,
-                            color: _cards.isEmpty
-                                ? Colors.white54
-                                : const Color(0xFF8BE9FD),
+                          Expanded(
+                            child: Builder(
+                              builder: (_) {
+                                final heroTitle = _heroTitle(player);
+                                return Text(
+                                  heroTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: heroTitle.length > 22 ? 21 : 28,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.8,
+                                    height: 1.08,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _cards.isEmpty
-                                ? 'Локальный набор · обновить из KumaFlow Brain'
-                                : 'Капсулы из KumaFlow Brain',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
+                          if (widget.onCustomize != null)
+                            GestureDetector(
+                              onTap: widget.onCustomize,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.tune_rounded,
+                                        color: Colors.white, size: 15),
+                                    SizedBox(width: 5),
+                                    Text('Настроить',
+                                        style: TextStyle(
+                                            color: Colors.white, fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const Spacer(),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: GestureDetector(
+                          onTap:
+                              isThisWavePlaying ? player.pause : widget.onPlay,
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4)),
+                              ],
+                            ),
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 200),
+                              child: widget.isGenerating
+                                  ? const SizedBox(
+                                      key: ValueKey('gen'),
+                                      width: 30,
+                                      height: 30,
+                                      child: Center(
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 3,
+                                            color: Colors.black),
+                                      ),
+                                    )
+                                  : Icon(
+                                      isThisWavePlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      key: ValueKey(isThisWavePlaying),
+                                      color: Colors.black,
+                                      size: 40,
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.auto_awesome_rounded,
+                                color: Colors.white, size: 14),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _commentLoading || _comment.isEmpty
+                                  ? 'AI подбирает комментарий…'
+                                  : _comment,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.82),
+                                fontSize: 12,
+                                height: 1.25,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                      if (!isDark) const SizedBox.shrink(),
+                    ],
                   ),
                 ),
-              ),
-              // Круговой «полукруг» типов волны (как в Yandex Music): пузыри
-              // стоят дугой у нижнего края, крайние мягко уходят за экран.
-              if (arcBubbles.isNotEmpty)
+                // Подпись источника: серверные капсулы (каталог KumaFlow Brain)
+                // или встроенный локальный набор. Локальный можно обновить тапом.
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 0,
-                  height: arcH,
-                  child: ValueListenableBuilder<String>(
-                    valueListenable: PlayerUiSettingsService()
-                        .homeWaveCapsuleStyleNotifier,
-                    builder: (_, style, __) {
-                      if (style == 'scroll') {
-                        return _WaveLinearCards(
-                          items: arcBubbles,
-                          height: arcH,
-                        );
-                      }
-                      return _WaveArcCards(
-                        items: arcBubbles,
-                        maxDiameter: arcMaxD,
-                        height: arcH,
-                      );
-                    },
+                  bottom: arcMaxD + 4,
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: _cards.isEmpty ? _retryCatalogNow : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.10)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _cards.isEmpty
+                                  ? Icons.offline_bolt_rounded
+                                  : Icons.auto_awesome_rounded,
+                              size: 11,
+                              color: _cards.isEmpty
+                                  ? Colors.white54
+                                  : const Color(0xFF8BE9FD),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _cards.isEmpty
+                                  ? 'Локальный набор · обновить из KumaFlow Brain'
+                                  : 'Капсулы из KumaFlow Brain',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
+                // Круговой «полукруг» типов волны (как в Yandex Music): пузыри
+                // стоят дугой у нижнего края, крайние мягко уходят за экран.
+                if (arcBubbles.isNotEmpty)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: arcH,
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: PlayerUiSettingsService()
+                          .homeWaveCapsuleStyleNotifier,
+                      builder: (_, style, __) {
+                        if (style == 'scroll') {
+                          return _WaveLinearCards(
+                            items: arcBubbles,
+                            height: arcH,
+                          );
+                        }
+                        return _WaveArcCards(
+                          items: arcBubbles,
+                          maxDiameter: arcMaxD,
+                          height: arcH,
+                        );
+                      },
+                    ),
+                  ),
               ],
             ],
           ),
@@ -1478,8 +1534,9 @@ class _WaveArcCardsState extends State<_WaveArcCards>
     if (_slot <= 0) return;
     final v = d.primaryVelocity ?? 0;
     final projected = _offset - v * 0.12;
-    final idx = (projected / _slot).round().clamp(
-        0, widget.items.length > 0 ? widget.items.length - 1 : 0);
+    final idx = (projected / _slot)
+        .round()
+        .clamp(0, widget.items.length > 0 ? widget.items.length - 1 : 0);
     _animateTo(idx * _slot);
   }
 
@@ -1505,8 +1562,8 @@ class _WaveArcCardsState extends State<_WaveArcCards>
         final centerIdx = _offset / _slot;
         // Рисуем от дальних к центру, чтобы центральный шар был поверх.
         final order = List<int>.generate(n, (i) => i)
-          ..sort((a, b) => (b - centerIdx).abs().compareTo(
-              (a - centerIdx).abs()));
+          ..sort(
+              (a, b) => (b - centerIdx).abs().compareTo((a - centerIdx).abs()));
         final children = <Widget>[];
         for (final i in order) {
           final d = (i - centerIdx).abs();
@@ -1700,8 +1757,7 @@ class _WaveLinearCards extends StatelessWidget {
                       ),
                       child: Center(
                         child: Icon(
-                          _capsuleIconFor(item.title,
-                              iconCode: item.iconCode),
+                          _capsuleIconFor(item.title, iconCode: item.iconCode),
                           size: 16,
                           color: Colors.white.withValues(alpha: 0.92),
                         ),

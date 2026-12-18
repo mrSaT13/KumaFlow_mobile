@@ -1,8 +1,15 @@
+import 'dart:ui' show Color;
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../widgets/wave/wave_mood.dart';
+import 'song_color_service.dart';
 
 class PlayerUiSettingsService {
+  /// Сентинел «Прогресс-бар: Авто» — цвет берётся из обложки/жанра
+  /// текущего трека, как у динамического прогресс-бара на ПК.
+  static const int progressBarAutoColor = -1;
+
   static const String _keyShowVolumeSlider = 'player_show_volume_slider';
   static const String _keyShowStarRatings = 'player_show_star_ratings';
   static const String _keyShowMiniPlayerHeart = 'mini_player_show_heart';
@@ -89,6 +96,9 @@ class PlayerUiSettingsService {
 
   // Progress bar customization notifiers
   final ValueNotifier<int> progressBarColorNotifier = ValueNotifier(0xFF4E8CA8);
+  final ValueNotifier<Color> progressBarEffectiveColorNotifier =
+      ValueNotifier(const Color(0xFF4E8CA8));
+  bool _songColorListenerAttached = false;
   final ValueNotifier<String> progressBarStyleNotifier =
       ValueNotifier('rounded');
   final ValueNotifier<double> progressBarHeightNotifier = ValueNotifier(4.0);
@@ -203,6 +213,13 @@ class PlayerUiSettingsService {
     liveSearchNotifier.value = getLiveSearch();
     swipeUpForQueueNotifier.value = getSwipeUpForQueue();
     progressBarColorNotifier.value = getProgressBarColor();
+    if (!_songColorListenerAttached) {
+      _songColorListenerAttached = true;
+      SongColorService()
+          .currentColor
+          .addListener(_refreshProgressBarEffectiveColor);
+    }
+    _refreshProgressBarEffectiveColor();
     progressBarStyleNotifier.value = getProgressBarStyle();
     progressBarHeightNotifier.value = getProgressBarHeight();
     progressBarAnimationNotifier.value = getProgressBarAnimation();
@@ -428,10 +445,27 @@ class PlayerUiSettingsService {
     await initialize();
     await _prefs!.setInt(_keyProgressBarColor, color);
     progressBarColorNotifier.value = color;
+    _refreshProgressBarEffectiveColor();
   }
 
   int getProgressBarColor() {
     return _prefs?.getInt(_keyProgressBarColor) ?? 0xFF4E8CA8;
+  }
+
+  /// Итоговый цвет прогресс-бара: выбранный вручную или динамический «Авто».
+  Color get effectiveProgressBarColor {
+    final raw = progressBarColorNotifier.value;
+    if (raw == progressBarAutoColor) {
+      return SongColorService().currentColor.value ?? const Color(0xFF4E8CA8);
+    }
+    return Color(raw);
+  }
+
+  void _refreshProgressBarEffectiveColor() {
+    final c = effectiveProgressBarColor;
+    if (progressBarEffectiveColorNotifier.value != c) {
+      progressBarEffectiveColorNotifier.value = c;
+    }
   }
 
   Future<void> setProgressBarStyle(String style) async {
@@ -745,6 +779,12 @@ class PlayerUiSettingsService {
     artworkShadowColorNotifier.dispose();
     swipeUpForQueueNotifier.dispose();
     progressBarColorNotifier.dispose();
+    if (_songColorListenerAttached) {
+      SongColorService()
+          .currentColor
+          .removeListener(_refreshProgressBarEffectiveColor);
+    }
+    progressBarEffectiveColorNotifier.dispose();
     progressBarStyleNotifier.dispose();
     progressBarHeightNotifier.dispose();
     progressBarAnimationNotifier.dispose();

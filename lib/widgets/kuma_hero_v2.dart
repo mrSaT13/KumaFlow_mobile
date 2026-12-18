@@ -166,8 +166,9 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
         provider,
         maximumColorCount: 8,
         size: const Size(48, 48),
+        filters: const [],
       ).timeout(const Duration(seconds: 6));
-      final base = palette.vibrantColor?.color ?? palette.dominantColor?.color;
+      final base = palette.dominantColor?.color ?? palette.vibrantColor?.color;
       if (base != null) {
         _baseCache[src] = base;
         if (_baseCache.length > 50) {
@@ -263,9 +264,7 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
     WaveSeed? seed;
     try {
       if (bridge != null && bridge.isActive) {
-        seed = await bridge
-            .fetchWaveSeed()
-            .timeout(const Duration(seconds: 5));
+        seed = await bridge.fetchWaveSeed().timeout(const Duration(seconds: 5));
       }
     } catch (_) {
       seed = null;
@@ -691,8 +690,7 @@ class _KumaHeroV2State extends State<KumaHeroV2> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.radio_button_checked_rounded,
-              color: pillFg, size: 15),
+          Icon(Icons.radio_button_checked_rounded, color: pillFg, size: 15),
           const SizedBox(width: 6),
           Flexible(
             child: GestureDetector(

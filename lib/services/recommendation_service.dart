@@ -31,8 +31,8 @@ Future<Map<String, List<Map<String, dynamic>>>> generateMixesIsolateEntry(
   final svc = RecommendationService._forIsolate(
     enabled: payload['enabled'] as bool? ?? true,
     profiles: (payload['profiles'] as Map? ?? {}).map(
-      (k, v) => MapEntry(
-          k as String, SongProfile.fromJson(Map<String, dynamic>.from(v as Map))),
+      (k, v) => MapEntry(k as String,
+          SongProfile.fromJson(Map<String, dynamic>.from(v as Map))),
     ),
     artistAffinity: doubles(payload['artistAffinity']),
     genreAffinity: doubles(payload['genreAffinity']),
@@ -53,7 +53,8 @@ Future<Map<String, List<Map<String, dynamic>>>> generateMixesIsolateEntry(
     recentlyPlayed:
         List<String>.from(payload['recentlyPlayed'] as List? ?? const []),
     starred: Set<String>.from(payload['starred'] as List? ?? const []),
-    enrichGenres: Map<String, String>.from(payload['enrichGenres'] as Map? ?? {}),
+    enrichGenres:
+        Map<String, String>.from(payload['enrichGenres'] as Map? ?? {}),
     enrichSimilar: (payload['enrichSimilar'] as Map? ?? {}).map(
       (k, v) => MapEntry(k as String, List<String>.from(v as List)),
     ),
@@ -163,6 +164,7 @@ class RecommendationService extends ChangeNotifier {
 
   /// Set of banned artist IDs — updated from MLService to exclude from recommendations.
   Set<String> _bannedArtists = {};
+
   /// Set of banned artist NAMES — populated by `updateBannedArtists(ids, names)`
   /// alongside the IDs. Some recommendation paths (Quick Picks, top-artists)
   /// key on the artist *name* (not ID), so the name set is required for
@@ -176,13 +178,17 @@ class RecommendationService extends ChangeNotifier {
     // Hybrid DB sync — fire-and-forget, keeps WHERE banned fast
     final addedIds = ids.difference(prevIds);
     final removedIds = prevIds.difference(ids);
-    if (addedIds.isNotEmpty) _db.setBannedForArtists(addedIds, true).catchError((_) {});
-    if (removedIds.isNotEmpty) _db.setBannedForArtists(removedIds, false).catchError((_) {});
+    if (addedIds.isNotEmpty)
+      _db.setBannedForArtists(addedIds, true).catchError((_) {});
+    if (removedIds.isNotEmpty)
+      _db.setBannedForArtists(removedIds, false).catchError((_) {});
     if (names != null) {
       final addedNames = names.difference(prevNames);
       final removedNames = prevNames.difference(names);
-      if (addedNames.isNotEmpty) _db.setBannedForArtistNames(addedNames, true).catchError((_) {});
-      if (removedNames.isNotEmpty) _db.setBannedForArtistNames(removedNames, false).catchError((_) {});
+      if (addedNames.isNotEmpty)
+        _db.setBannedForArtistNames(addedNames, true).catchError((_) {});
+      if (removedNames.isNotEmpty)
+        _db.setBannedForArtistNames(removedNames, false).catchError((_) {});
     }
   }
 
@@ -289,11 +295,52 @@ class RecommendationService extends ChangeNotifier {
   // Tracking
   // ──────────────────────────────────────────────────────────────────────────
 
+  /// Книги/подкасты — не музыка: их авторы/жанры не должны попадать в
+  /// музыкальные аффинити, «Миксы по исполнителям» и рекомендации.
+  bool _isNonMusicSong(Song song) {
+    final id = song.id;
+    if (id.startsWith('abs_') ||
+        id.startsWith('podcast:') ||
+        id.startsWith('podcast-')) {
+      return true;
+    }
+    final g = song.genre;
+    return g == 'Audiobook' || g == 'Podcast';
+  }
+
+  bool _isNonMusicProfile(SongProfile p) {
+    final id = p.songId;
+    if (id.startsWith('abs_') ||
+        id.startsWith('podcast:') ||
+        id.startsWith('podcast-')) {
+      return true;
+    }
+    final g = p.genre;
+    return g == 'Audiobook' || g == 'Podcast';
+  }
+
+  Set<String> _nonMusicOnlyArtistNamesLower() {
+    final nonMusic = <String>{};
+    final music = <String>{};
+    for (final p in _profiles.values) {
+      final name = (p.artist ?? '').trim().toLowerCase();
+      if (name.isEmpty) continue;
+      if (_isNonMusicProfile(p)) {
+        nonMusic.add(name);
+      } else {
+        music.add(name);
+      }
+    }
+    nonMusic.removeAll(music);
+    return nonMusic;
+  }
+
   Future<void> trackSongPlay(
     Song song, {
     int durationPlayed = 0,
     bool completed = false,
   }) async {
+    if (_isNonMusicSong(song)) return;
     final id = song.id;
     final hour = DateTime.now().hour;
 
@@ -350,11 +397,15 @@ class RecommendationService extends ChangeNotifier {
     notifyListeners();
     // Hybrid DB sync — keep coarse filter columns up to date
     final p = _profiles[id];
-    _db.updateSongPlayStatus(id,
-        playCount: p?.playCount, lastPlayed: DateTime.now().millisecondsSinceEpoch).catchError((_) {});
+    _db
+        .updateSongPlayStatus(id,
+            playCount: p?.playCount,
+            lastPlayed: DateTime.now().millisecondsSinceEpoch)
+        .catchError((_) {});
   }
 
   Future<void> trackSkip(Song song, {int secondsPlayed = 0}) async {
+    if (_isNonMusicSong(song)) return;
     final id = song.id;
     _skipCounts[id] = (_skipCounts[id] ?? 0) + 1;
     _profiles[id]?.skipCount++;
@@ -379,11 +430,15 @@ class RecommendationService extends ChangeNotifier {
 
     _scheduleSave();
     notifyListeners();
-    _db.updateSongPlayStatus(id, skipCount: _skipCounts[id], disliked: (_skipCounts[id] ?? 0) >= 3).catchError((_) {});
+    _db
+        .updateSongPlayStatus(id,
+            skipCount: _skipCounts[id], disliked: (_skipCounts[id] ?? 0) >= 3)
+        .catchError((_) {});
   }
 
   Future<void> trackSongRating(Song song, int rating) async {
     if (rating < 1 || rating > 5) return;
+    if (_isNonMusicSong(song)) return;
 
     (_profiles[song.id] ??
             (_profiles[song.id] = SongProfile(
@@ -417,6 +472,7 @@ class RecommendationService extends ChangeNotifier {
   }
 
   Future<void> trackDislike(Song song) async {
+    if (_isNonMusicSong(song)) return;
     _profiles
         .putIfAbsent(
           song.id,
@@ -439,8 +495,7 @@ class RecommendationService extends ChangeNotifier {
         _maxArtistAffinity = null;
       }
       if (song.genre != null) {
-        _genreAffinity[song.genre!] =
-            (_genreAffinity[song.genre!] ?? 0) - 0.4;
+        _genreAffinity[song.genre!] = (_genreAffinity[song.genre!] ?? 0) - 0.4;
         _maxGenreAffinity = null;
       }
     }
@@ -451,6 +506,7 @@ class RecommendationService extends ChangeNotifier {
   }
 
   Future<void> trackStarred(Song song, bool starred) async {
+    if (_isNonMusicSong(song)) return;
     if (starred) {
       _starredSongs.add(song.id);
     } else {
@@ -493,18 +549,45 @@ class RecommendationService extends ChangeNotifier {
         }
       }
       // keep profile playCount in sync for hybrid DB scoring
-      _profiles.putIfAbsent(s.id, () => SongProfile(songId: s.id, title: s.title, artist: s.artist, artistId: s.artistId, albumId: s.albumId, genre: s.genre, duration: s.duration));
+      _profiles.putIfAbsent(
+          s.id,
+          () => SongProfile(
+              songId: s.id,
+              title: s.title,
+              artist: s.artist,
+              artistId: s.artistId,
+              albumId: s.albumId,
+              genre: s.genre,
+              duration: s.duration));
     }
-    if (changed) { _scheduleSave(); notifyListeners(); }
+    if (changed) {
+      _scheduleSave();
+      notifyListeners();
+    }
   }
 
-  void importPlayCountBulk(Map<String,int> playCounts) {
-    var changed=false;
+  void importPlayCountBulk(Map<String, int> playCounts) {
+    var changed = false;
     for (final e in playCounts.entries) {
-      final p = _profiles.putIfAbsent(e.key, () => SongProfile(songId: e.key, title: e.key, artist: null, artistId: null, albumId: null, genre: null, duration: null));
-      if (e.value > p.playCount) { p.playCount = e.value; changed=true; }
+      final p = _profiles.putIfAbsent(
+          e.key,
+          () => SongProfile(
+              songId: e.key,
+              title: e.key,
+              artist: null,
+              artistId: null,
+              albumId: null,
+              genre: null,
+              duration: null));
+      if (e.value > p.playCount) {
+        p.playCount = e.value;
+        changed = true;
+      }
     }
-    if (changed) { _scheduleSave(); notifyListeners(); }
+    if (changed) {
+      _scheduleSave();
+      notifyListeners();
+    }
   }
 
   // Yandex enrichment fallback for missing genre
@@ -526,7 +609,9 @@ class RecommendationService extends ChangeNotifier {
   /// Похожие артисты из enrich-кэша (снапшот в изоляте / синглтон на main).
   List<String> _enrichSimilarArtists(String artist) {
     if (_inIsolate) return _enrichSimilarOverride?[artist] ?? const [];
-    return YandexEnrichmentService().getCachedForArtist(artist)?.similarArtists ??
+    return YandexEnrichmentService()
+            .getCachedForArtist(artist)
+            ?.similarArtists ??
         const [];
   }
 
@@ -630,7 +715,8 @@ class RecommendationService extends ChangeNotifier {
       if (hourMap != null && hourMap.isNotEmpty) {
         final maxHg = hourMap.values.reduce(max);
         if (maxHg > 0) {
-          score += ((hourMap[genreForTime] ?? 0) / maxHg) * _W.timePatternsBonus;
+          score +=
+              ((hourMap[genreForTime] ?? 0) / maxHg) * _W.timePatternsBonus;
         }
       }
     }
@@ -639,7 +725,8 @@ class RecommendationService extends ChangeNotifier {
     if (song.artist != null) {
       final similar = _enrichSimilarArtists(song.artist!);
       if (similar.isNotEmpty) {
-        final topArtists = _getTopArtists(5).map((e) => e.toLowerCase()).toSet();
+        final topArtists =
+            _getTopArtists(5).map((e) => e.toLowerCase()).toSet();
         for (final sim in similar.take(3)) {
           if (topArtists.contains(sim.toLowerCase())) {
             score += 0.03;
@@ -676,23 +763,34 @@ class RecommendationService extends ChangeNotifier {
       final topArtists = _getTopArtists(3);
       final yandexSimilarNames = <String>{};
       for (final a in topArtists) {
-        yandexSimilarNames.addAll(_enrichSimilarArtists(a).map((e) => e.toLowerCase()));
+        yandexSimilarNames
+            .addAll(_enrichSimilarArtists(a).map((e) => e.toLowerCase()));
       }
       if (yandexSimilarNames.isNotEmpty) {
         final yandexCandidates = allSongs.where((s) {
           if (s.artist == null) return false;
           if (_recentlyPlayed.contains(s.id)) return false;
-          if (s.artistId != null && _bannedArtists.contains(s.artistId)) return false;
-          if (_bannedArtistsNames.map((n) => n.toLowerCase()).contains(s.artist!.toLowerCase())) return false;
+          if (s.artistId != null && _bannedArtists.contains(s.artistId))
+            return false;
+          if (_bannedArtistsNames
+              .map((n) => n.toLowerCase())
+              .contains(s.artist!.toLowerCase())) return false;
           return yandexSimilarNames.contains(s.artist!.toLowerCase());
         }).toList();
         if (yandexCandidates.isNotEmpty) {
           // Берём 2 самых скорых по base score
-          final scored = yandexCandidates.map((s) => MapEntry(s, calculateSongScore(s))).toList()
+          final scored = yandexCandidates
+              .map((s) => MapEntry(s, calculateSongScore(s)))
+              .toList()
             ..sort((a, b) => b.value.compareTo(a.value));
-          final inject = scored.take(2).map((e) => e.key).where((s) => !feedPool.any((p) => p.id == s.id)).toList();
+          final inject = scored
+              .take(2)
+              .map((e) => e.key)
+              .where((s) => !feedPool.any((p) => p.id == s.id))
+              .toList();
           if (inject.isNotEmpty) {
-            debugPrint('[Rec] PersonalizedFeed Yandex inject: +${inject.length}');
+            debugPrint(
+                '[Rec] PersonalizedFeed Yandex inject: +${inject.length}');
             // Подмешиваем в пул — _sortByScore потом перемешает, но они имеют шанс попасть в топ
             feedPool = [...inject, ...feedPool];
           }
@@ -711,16 +809,20 @@ class RecommendationService extends ChangeNotifier {
   }
 
   /// Удобные врапперы для UI: My Wave по артисту / жанру
-  List<Song> getWaveByArtist(List<Song> allSongs, String artist, {String? artistId, int limit = 50}) =>
-      getPersonalizedFeed(allSongs, limit: limit, seedArtist: artist, seedArtistId: artistId);
+  List<Song> getWaveByArtist(List<Song> allSongs, String artist,
+          {String? artistId, int limit = 50}) =>
+      getPersonalizedFeed(allSongs,
+          limit: limit, seedArtist: artist, seedArtistId: artistId);
 
-  List<Song> getWaveByGenre(List<Song> allSongs, String genre, {int limit = 50}) =>
+  List<Song> getWaveByGenre(List<Song> allSongs, String genre,
+          {int limit = 50}) =>
       getPersonalizedFeed(allSongs, limit: limit, seedGenre: genre);
 
   /// ── Radio → Recommendation bridge ──
   /// Скoring радиостанций по твоим жанровым аффинити: имя станции содержит топ-жанр → выше.
   /// Не сеть, мгновенно, кэшируется через `rankRadioStations`.
-  List<RadioStation> rankRadioStations(List<RadioStation> stations, {int limit = 50}) {
+  List<RadioStation> rankRadioStations(List<RadioStation> stations,
+      {int limit = 50}) {
     if (stations.isEmpty) return [];
     if (!_enabled || _genreAffinity.isEmpty) {
       final shuffled = List<RadioStation>.from(stations)..shuffle();
@@ -787,9 +889,15 @@ class RecommendationService extends ChangeNotifier {
 
     // Собрать seed-треки (точный матч)
     final seedSongs = allSongs.where((s) {
-      if (seedArtistId != null && s.artistId != null && s.artistId == seedArtistId) return true;
-      if (seedLower != null && s.artist != null && s.artist!.toLowerCase() == seedLower) return true;
-      if (genreLower != null && s.genre != null && s.genre!.toLowerCase() == genreLower) return true;
+      if (seedArtistId != null &&
+          s.artistId != null &&
+          s.artistId == seedArtistId) return true;
+      if (seedLower != null &&
+          s.artist != null &&
+          s.artist!.toLowerCase() == seedLower) return true;
+      if (genreLower != null &&
+          s.genre != null &&
+          s.genre!.toLowerCase() == genreLower) return true;
       return false;
     }).toList();
 
@@ -807,8 +915,12 @@ class RecommendationService extends ChangeNotifier {
     // Фильтр пула: точный seed + опционально похожие артисты (до 30% пула)
     var pool = allSongs.where((s) {
       if (seedArtistId != null && s.artistId == seedArtistId) return true;
-      if (seedLower != null && s.artist != null && s.artist!.toLowerCase() == seedLower) return true;
-      if (genreLower != null && s.genre != null && s.genre!.toLowerCase() == genreLower) return true;
+      if (seedLower != null &&
+          s.artist != null &&
+          s.artist!.toLowerCase() == seedLower) return true;
+      if (genreLower != null &&
+          s.genre != null &&
+          s.genre!.toLowerCase() == genreLower) return true;
       return false;
     }).toList();
 
@@ -819,14 +931,17 @@ class RecommendationService extends ChangeNotifier {
       if (expandedArtists.isNotEmpty) {
         for (final s in allSongs) {
           if (poolIds.contains(s.id)) continue;
-          if (s.artist != null && expandedArtists.contains(s.artist!.toLowerCase())) {
+          if (s.artist != null &&
+              expandedArtists.contains(s.artist!.toLowerCase())) {
             yandexExtra.add(s);
           }
         }
         // Берём топ по base score, чтобы не размывать волну
         if (yandexExtra.isNotEmpty) {
-          yandexExtra.sort((a, b) => calculateSongScore(b).compareTo(calculateSongScore(a)));
-          pool.addAll(yandexExtra.take((limit - pool.length).clamp(0, limit ~/ 2)));
+          yandexExtra.sort(
+              (a, b) => calculateSongScore(b).compareTo(calculateSongScore(a)));
+          pool.addAll(
+              yandexExtra.take((limit - pool.length).clamp(0, limit ~/ 2)));
         }
       }
       // Если всё ещё мало — добираем вайб-близкие к seed
@@ -836,17 +951,35 @@ class RecommendationService extends ChangeNotifier {
         double e = 0, va = 0, d = 0, b = 0, ac = 0, inst = 0;
         for (final s in seedSongs.take(10)) {
           final f = vibe.analyzeTrack(s);
-          e += f.energy; va += f.valence; d += f.danceability; b += f.bpm; ac += f.acousticness; inst += f.instrumentalness;
+          e += f.energy;
+          va += f.valence;
+          d += f.danceability;
+          b += f.bpm;
+          ac += f.acousticness;
+          inst += f.instrumentalness;
         }
         final n = min(seedSongs.length, 10);
-        final seedProfile = VibeFeatures(energy: e / n, valence: va / n, danceability: d / n, bpm: b / n, acousticness: ac / n, instrumentalness: inst / n);
-        final remaining = allSongs.where((s) => !poolIds.contains(s.id) && !pool.any((p) => p.id == s.id)).toList();
+        final seedProfile = VibeFeatures(
+            energy: e / n,
+            valence: va / n,
+            danceability: d / n,
+            bpm: b / n,
+            acousticness: ac / n,
+            instrumentalness: inst / n);
+        final remaining = allSongs
+            .where((s) =>
+                !poolIds.contains(s.id) && !pool.any((p) => p.id == s.id))
+            .toList();
         final scored = remaining.map((s) {
           final sim = vibe.vibeSimilarity(seedProfile, vibe.analyzeTrack(s));
           return MapEntry(s, sim);
-        }).toList()..sort((a, b) => b.value.compareTo(a.value));
+        }).toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
         const threshold = 0.62; // как в desktop findSimilarTracks
-        final vibeClose = scored.where((e) => e.value >= threshold).map((e) => e.key).toList();
+        final vibeClose = scored
+            .where((e) => e.value >= threshold)
+            .map((e) => e.key)
+            .toList();
         if (vibeClose.isNotEmpty) {
           final need = limit - pool.length;
           // Ограничиваем вайб-добавку 40% от лимита, чтобы волна оставалась seed-центричной
@@ -858,7 +991,8 @@ class RecommendationService extends ChangeNotifier {
     if (pool.isEmpty) return [];
 
     // Vibe-профиль для _sortByScore — строим из seedSongs, а не из всего пула
-    final vibeProfile = _buildVibeProfile(seedSongs.isNotEmpty ? seedSongs : pool, take: 10);
+    final vibeProfile =
+        _buildVibeProfile(seedSongs.isNotEmpty ? seedSongs : pool, take: 10);
     // Seed-бонус: точные матчи получают небольшой boost внутри _sortByScore через base score,
     // но здесь добавляем jitter поменьше для более детерминированной волны
     return _sortByScore(
@@ -871,7 +1005,8 @@ class RecommendationService extends ChangeNotifier {
     );
   }
 
-  List<Song> getQuickPicks(List<Song> allSongs, {int limit = 20, Set<String>? excludeIds}) {
+  List<Song> getQuickPicks(List<Song> allSongs,
+      {int limit = 20, Set<String>? excludeIds}) {
     if (!_enabled || allSongs.isEmpty) return [];
 
     final topArtists = _getTopArtists(5).toSet();
@@ -888,25 +1023,25 @@ class RecommendationService extends ChangeNotifier {
     var candidates = allSongs.where((s) {
       if (recentSet.contains(s.id)) return false;
       if (excludeSet.contains(s.id)) return false;
-      if (s.artistId != null && _bannedArtists.contains(s.artistId)) return false;
-      if (s.artist != null && bannedNames.contains(s.artist!.toLowerCase())) return false;
+      if (s.artistId != null && _bannedArtists.contains(s.artistId))
+        return false;
+      if (s.artist != null && bannedNames.contains(s.artist!.toLowerCase()))
+        return false;
       return topArtists.contains(s.artist) || topGenres.contains(s.genre);
     }).toList();
 
     if (candidates.length < limit) {
-      final extra = allSongs
-          .where((s) {
-            if (recentSet.contains(s.id)) return false;
-            if (excludeSet.contains(s.id)) return false;
-            if (s.artistId != null && _bannedArtists.contains(s.artistId)) {
-              return false;
-            }
-            if (s.artist != null && bannedNames.contains(s.artist!.toLowerCase())) {
-              return false;
-            }
-            return !candidates.contains(s);
-          })
-          .take(limit - candidates.length);
+      final extra = allSongs.where((s) {
+        if (recentSet.contains(s.id)) return false;
+        if (excludeSet.contains(s.id)) return false;
+        if (s.artistId != null && _bannedArtists.contains(s.artistId)) {
+          return false;
+        }
+        if (s.artist != null && bannedNames.contains(s.artist!.toLowerCase())) {
+          return false;
+        }
+        return !candidates.contains(s);
+      }).take(limit - candidates.length);
       candidates = [...candidates, ...extra];
     }
 
@@ -919,7 +1054,8 @@ class RecommendationService extends ChangeNotifier {
     );
   }
 
-  List<Song> getDiscoverMix(List<Song> allSongs, {int limit = 25, Set<String>? excludeIds}) {
+  List<Song> getDiscoverMix(List<Song> allSongs,
+      {int limit = 25, Set<String>? excludeIds}) {
     if (!_enabled || allSongs.isEmpty) return [];
 
     final knownIds = _profiles.keys.toSet();
@@ -928,10 +1064,12 @@ class RecommendationService extends ChangeNotifier {
     final recentSet = _recentlyPlayed.take(20).toSet();
     final excludeSet = excludeIds ?? {};
 
-    final bannedNamesLower = _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
+    final bannedNamesLower =
+        _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
     bool isBanned(Song s) =>
         (s.artistId != null && _bannedArtists.contains(s.artistId)) ||
-        (s.artist != null && bannedNamesLower.contains(s.artist!.toLowerCase()));
+        (s.artist != null &&
+            bannedNamesLower.contains(s.artist!.toLowerCase()));
     bool isUnheard(Song s) =>
         !knownIds.contains(s.id) &&
         !recentSet.contains(s.id) &&
@@ -957,14 +1095,20 @@ class RecommendationService extends ChangeNotifier {
             ? tier2
             : tier3.isNotEmpty
                 ? tier3
-                : allSongs.where((s) => !recentSet.contains(s.id) && !excludeSet.contains(s.id) && !isBanned(s)).toList();
+                : allSongs
+                    .where((s) =>
+                        !recentSet.contains(s.id) &&
+                        !excludeSet.contains(s.id) &&
+                        !isBanned(s))
+                    .toList();
 
     // Тихое подмешивание Yandex-похожих: берём similar из кэша ЯМ для топ-артистов и ищем их треки на сервере
     try {
       final topPlayedArtists = _getTopArtists(3);
       final yandexSimilarNames = <String>{};
       for (final a in topPlayedArtists) {
-        yandexSimilarNames.addAll(_enrichSimilarArtists(a).map((e) => e.toLowerCase()));
+        yandexSimilarNames
+            .addAll(_enrichSimilarArtists(a).map((e) => e.toLowerCase()));
       }
       if (yandexSimilarNames.isNotEmpty) {
         final yandexPool = allSongs.where((s) {
@@ -981,7 +1125,8 @@ class RecommendationService extends ChangeNotifier {
           final toAdd = injected.where((s) => !poolIds.contains(s.id)).toList();
           if (toAdd.isNotEmpty) {
             pool = [...toAdd, ...pool];
-            debugPrint('[Rec] Discover Yandex inject: +${toAdd.length} (similar to ${topPlayedArtists.join(',')})');
+            debugPrint(
+                '[Rec] Discover Yandex inject: +${toAdd.length} (similar to ${topPlayedArtists.join(',')})');
           }
         }
       }
@@ -1006,7 +1151,9 @@ class RecommendationService extends ChangeNotifier {
   }) {
     if (!_enabled) return [];
     final excludeSet = excludeIds ?? {};
-    final artistSongs = allSongs.where((s) => s.artist == artist && !excludeSet.contains(s.id)).toList();
+    final artistSongs = allSongs
+        .where((s) => s.artist == artist && !excludeSet.contains(s.id))
+        .toList();
     return _sortByScore(artistSongs, jitter: 0.40, limit: limit);
   }
 
@@ -1018,7 +1165,9 @@ class RecommendationService extends ChangeNotifier {
   }) {
     if (!_enabled) return [];
     final excludeSet = excludeIds ?? {};
-    final genreSongs = allSongs.where((s) => s.genre == genre && !excludeSet.contains(s.id)).toList();
+    final genreSongs = allSongs
+        .where((s) => s.genre == genre && !excludeSet.contains(s.id))
+        .toList();
     return _sortByScore(genreSongs, jitter: 0.40, limit: limit);
   }
 
@@ -1048,33 +1197,52 @@ class RecommendationService extends ChangeNotifier {
     return [];
   }
 
-  Future<List<Song>> getSongsForMixHybrid({String? genre, String? mood, String? excludeArtistId, int limit = 600, List<String> excludeIds = const []}) async {
+  Future<List<Song>> getSongsForMixHybrid(
+      {String? genre,
+      String? mood,
+      String? excludeArtistId,
+      int limit = 600,
+      List<String> excludeIds = const []}) async {
     try {
       // П4: стратифицированный RANDOM-пул вместо одного LIMIT 2000.
       final dbSongs = await _db.getSongsForMixStratified(
-        genre: genre, mood: mood, excludeArtistId: excludeArtistId, limit: limit, excludeIds: excludeIds,
+        genre: genre,
+        mood: mood,
+        excludeArtistId: excludeArtistId,
+        limit: limit,
+        excludeIds: excludeIds,
       );
       if (dbSongs.isNotEmpty) return dbSongs;
-      final fallback = await _db.getSongsForMix(genre: genre, mood: mood, excludeArtistId: excludeArtistId, limit: limit);
+      final fallback = await _db.getSongsForMix(
+          genre: genre,
+          mood: mood,
+          excludeArtistId: excludeArtistId,
+          limit: limit);
       if (fallback.isNotEmpty) return fallback;
     } catch (_) {}
     return [];
   }
 
-  Future<List<Song>> getMoodPool(String mood, {int limit = 700, int offset = 0}) async {
+  Future<List<Song>> getMoodPool(String mood,
+      {int limit = 700, int offset = 0}) async {
     try {
-      final dbSongs = await _db.getSongsByMoodHybrid(mood, limit: limit, offset: offset);
+      final dbSongs =
+          await _db.getSongsByMoodHybrid(mood, limit: limit, offset: offset);
       if (dbSongs.isNotEmpty) return dbSongs;
     } catch (_) {}
     return [];
   }
 
   // Mood-aware mix: DB mood WHERE → 700 pool → ML scoring (vibe/time/bandit)
-  Future<Map<String, List<Song>>> generateMoodMixesHybrid(String mood, {int perMixLimit = 15}) async {
+  Future<Map<String, List<Song>>> generateMoodMixesHybrid(String mood,
+      {int perMixLimit = 15}) async {
     final pool = await getMoodPool(mood, limit: 700);
-    final effectivePool = pool.isNotEmpty ? pool : await getNotPlayedPool(limit: 700);
+    final effectivePool =
+        pool.isNotEmpty ? pool : await getNotPlayedPool(limit: 700);
     if (effectivePool.isEmpty) return {};
-    final filtered = effectivePool.where((s) => s.mood == mood || s.genre == mood || s.mood == null).toList();
+    final filtered = effectivePool
+        .where((s) => s.mood == mood || s.genre == mood || s.mood == null)
+        .toList();
     final usePool = filtered.isNotEmpty ? filtered : effectivePool;
     return generateMixes(usePool);
   }
@@ -1082,9 +1250,11 @@ class RecommendationService extends ChangeNotifier {
   // --- KumaFlow: комбинированная mood-оценка лирика + аудио ---
   /// Возвращает `MoodDetection` с фьюжном `lyrics (0.4) + audio (0.6)` через `LyricsMoodService`.
   /// Используется UI для бейджей/миксов "по настроению" и для усиления `_sortByScore`.
-  Future<MoodDetection> getCombinedMood(Song song, {SyncedLyrics? lyrics}) async {
+  Future<MoodDetection> getCombinedMood(Song song,
+      {SyncedLyrics? lyrics}) async {
     try {
-      return await LyricsMoodService().detectMood(song, lyrics: lyrics, allowAiFallback: true);
+      return await LyricsMoodService()
+          .detectMood(song, lyrics: lyrics, allowAiFallback: true);
     } catch (_) {
       // Fallback чисто аудио (VibeSimilarity)
       return VibeSimilarity().detectMood(VibeSimilarity().analyzeTrack(song));
@@ -1122,8 +1292,7 @@ class RecommendationService extends ChangeNotifier {
       'artistRatingAffinity': _artistRatingAffinity,
       'genreRatingAffinity': _genreRatingAffinity,
       'skipCounts': _skipCounts,
-      'timePatterns':
-          _timePatterns.map((k, v) => MapEntry(k.toString(), v)),
+      'timePatterns': _timePatterns.map((k, v) => MapEntry(k.toString(), v)),
       'bannedIds': _bannedArtists.toList(),
       'bannedNames': _bannedArtistsNames.toList(),
       'recentlyPlayed': _recentlyPlayed,
@@ -1160,10 +1329,12 @@ class RecommendationService extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, List<Song>>> generateMixesHybrid({int perMixLimit = 15}) async {
+  Future<Map<String, List<Song>>> generateMixesHybrid(
+      {int perMixLimit = 15}) async {
     // Hybrid: DB prefilter (not-played preferred) → 700 pool → in-memory ML scoring (vibe/time/mood)
     final pool = await getNotPlayedPool(limit: 700);
-    final effectivePool = pool.isNotEmpty ? pool : await getPlayedPool(limit: 700);
+    final effectivePool =
+        pool.isNotEmpty ? pool : await getPlayedPool(limit: 700);
     if (effectivePool.isEmpty) return {};
     // Use existing generateMixes on the smaller, DB-filtered pool (much faster than 80k)
     return generateMixes(effectivePool);
@@ -1176,7 +1347,8 @@ class RecommendationService extends ChangeNotifier {
     final usedSongIds = <String>{}; // Track used songs across all mixes
 
     // Yield to event loop every chunk to avoid ANR (5с блок = "подождать/закрыть") — 16мс = 1 кадр 60fps
-    Future<void> yieldFrame() => Future.delayed(const Duration(milliseconds: 16));
+    Future<void> yieldFrame() =>
+        Future.delayed(const Duration(milliseconds: 16));
 
     final quick = getQuickPicks(allSongs, limit: 20);
     if (quick.isNotEmpty) {
@@ -1184,7 +1356,8 @@ class RecommendationService extends ChangeNotifier {
       usedSongIds.addAll(quick.map((s) => s.id));
     }
 
-    final discover = getDiscoverMix(allSongs, limit: 20, excludeIds: usedSongIds);
+    final discover =
+        getDiscoverMix(allSongs, limit: 20, excludeIds: usedSongIds);
     if (discover.isNotEmpty) {
       mixes['Discover Mix'] = discover;
       usedSongIds.addAll(discover.map((s) => s.id));
@@ -1194,8 +1367,11 @@ class RecommendationService extends ChangeNotifier {
       // _getTopArtists already filters banned names, so this only loops
       // over non-banned artists — but a defensive check here keeps the
       // contract clear if `_getTopArtists` ever changes its filter rules.
-      if (_bannedArtistsNames.map((n) => n.toLowerCase()).contains(artist.toLowerCase())) continue;
-      final mix = getArtistMix(allSongs, artist, limit: 15, excludeIds: usedSongIds);
+      if (_bannedArtistsNames
+          .map((n) => n.toLowerCase())
+          .contains(artist.toLowerCase())) continue;
+      final mix =
+          getArtistMix(allSongs, artist, limit: 15, excludeIds: usedSongIds);
       if (mix.length >= 5) {
         mixes['$artist Mix'] = mix;
         usedSongIds.addAll(mix.map((s) => s.id));
@@ -1203,7 +1379,8 @@ class RecommendationService extends ChangeNotifier {
     }
 
     for (final genre in _getTopGenres(2)) {
-      final mix = getGenreMix(allSongs, genre, limit: 15, excludeIds: usedSongIds);
+      final mix =
+          getGenreMix(allSongs, genre, limit: 15, excludeIds: usedSongIds);
       if (mix.length >= 5) {
         mixes['$genre Mix'] = mix;
         usedSongIds.addAll(mix.map((s) => s.id));
@@ -1218,7 +1395,9 @@ class RecommendationService extends ChangeNotifier {
       final topG =
           hourMap.entries.reduce((a, b) => a.value > b.value ? a : b).key;
       final timeSongs = _sortByScore(
-        allSongs.where((s) => s.genre == topG && !usedSongIds.contains(s.id)).toList(),
+        allSongs
+            .where((s) => s.genre == topG && !usedSongIds.contains(s.id))
+            .toList(),
         jitter: 0.30,
         limit: 15,
       );
@@ -1293,7 +1472,8 @@ class RecommendationService extends ChangeNotifier {
 
     // Activity/Mood — только если библиотека маленькая (<1500) и не в фоне, иначе пропустим (ленивая загрузка)
     if (allSongs.length <= 1500) {
-      final activityMixes = _buildActivityMixes(allSongs, usedSongIds, limitActivities: 3);
+      final activityMixes =
+          _buildActivityMixes(allSongs, usedSongIds, limitActivities: 3);
       for (final e in activityMixes.entries) {
         mixes[e.key] = e.value;
         usedSongIds.addAll(e.value.map((s) => s.id));
@@ -1308,8 +1488,8 @@ class RecommendationService extends ChangeNotifier {
       }
     }
 
-     return mixes;
-   }
+    return mixes;
+  }
 
   double _getTimeOfDayTargetEnergy(int hour) {
     // Порт desktop getTimeOfDayTargetEnergy 0.2-0.7
@@ -1320,7 +1500,8 @@ class RecommendationService extends ChangeNotifier {
     return 0.35; // 5-6 раннее утро
   }
 
-  List<Song> _buildTimeOfDayMix(List<Song> allSongs, Set<String> usedIds, {int limit = 15}) {
+  List<Song> _buildTimeOfDayMix(List<Song> allSongs, Set<String> usedIds,
+      {int limit = 15}) {
     final hour = DateTime.now().hour;
     final target = _getTimeOfDayTargetEnergy(hour);
     final pool = allSongs.where((s) => !usedIds.contains(s.id)).toList();
@@ -1331,7 +1512,8 @@ class RecommendationService extends ChangeNotifier {
       final dist = (f.energy - target).abs();
       final score = calculateSongScore(s) + (1 - dist) * 0.25;
       return MapEntry(s, score);
-    }).toList()..sort((a, b) => b.value.compareTo(a.value));
+    }).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
     // Top 40% близких к target + jitter.
     // clamp(min, max) требует min <= max: при маленьком пуле
     // clamp(limit, pool.length) падало с Invalid argument(s): 15.
@@ -1340,7 +1522,9 @@ class RecommendationService extends ChangeNotifier {
     return _sortByScore(filtered, jitter: 0.12, limit: limit);
   }
 
-  Map<String, List<Song>> _buildActivityMixes(List<Song> allSongs, Set<String> usedIds, {int limitActivities = 11}) {
+  Map<String, List<Song>> _buildActivityMixes(
+      List<Song> allSongs, Set<String> usedIds,
+      {int limitActivities = 11}) {
     final result = <String, List<Song>>{};
     final vibe = VibeSimilarity();
     // 11 activity из for-you-page.tsx: meditation, deepwork, running, workout, cycling, creativity, cooking, reading, gaming, sleep, acoustic
@@ -1350,10 +1534,14 @@ class RecommendationService extends ChangeNotifier {
       'Cycling Mix': (f) => f.energy >= 0.6 && f.bpm >= 110 && f.bpm <= 150,
       'Meditation Mix': (f) => f.energy <= 0.3 && f.bpm <= 90,
       'Sleep Mix': (f) => f.energy <= 0.25 && f.bpm <= 80,
-      'Focus Mix': (f) => f.energy >= 0.3 && f.energy <= 0.6 && f.bpm >= 80 && f.bpm <= 110,
-      'Creativity Mix': (f) => f.energy >= 0.4 && f.energy <= 0.7 && f.valence >= 0.5,
-      'Cooking Mix': (f) => f.energy >= 0.5 && f.energy <= 0.8 && f.valence >= 0.6,
-      'Reading Mix': (f) => f.energy >= 0.2 && f.energy <= 0.5 && f.acousticness >= 0.5,
+      'Focus Mix': (f) =>
+          f.energy >= 0.3 && f.energy <= 0.6 && f.bpm >= 80 && f.bpm <= 110,
+      'Creativity Mix': (f) =>
+          f.energy >= 0.4 && f.energy <= 0.7 && f.valence >= 0.5,
+      'Cooking Mix': (f) =>
+          f.energy >= 0.5 && f.energy <= 0.8 && f.valence >= 0.6,
+      'Reading Mix': (f) =>
+          f.energy >= 0.2 && f.energy <= 0.5 && f.acousticness >= 0.5,
       'Gaming Mix': (f) => f.energy >= 0.6 && f.bpm >= 110,
       'Acoustic Mix': (f) => f.acousticness >= 0.6,
     };
@@ -1379,11 +1567,20 @@ class RecommendationService extends ChangeNotifier {
     return result;
   }
 
-  Map<String, List<Song>> _buildMoodMixes(List<Song> allSongs, Set<String> usedIds, {int limitMoods = 6}) {
+  Map<String, List<Song>> _buildMoodMixes(
+      List<Song> allSongs, Set<String> usedIds,
+      {int limitMoods = 6}) {
     final result = <String, List<Song>>{};
     final vibe = VibeSimilarity();
     // 6 mood из for-you-page: happy, sad, energetic, party, melancholy, aggressive ( + calm уже в Meditation, но добавим)
-    final moods = ['happy', 'sad', 'energetic', 'calm', 'melancholic', 'aggressive'].take(limitMoods).toList();
+    final moods = [
+      'happy',
+      'sad',
+      'energetic',
+      'calm',
+      'melancholic',
+      'aggressive'
+    ].take(limitMoods).toList();
     final moodLabels = {
       'happy': 'Happy Mix',
       'sad': 'Sad Mix',
@@ -1403,17 +1600,25 @@ class RecommendationService extends ChangeNotifier {
       List<Song> pool = filtered;
       if (pool.length < 5) {
         pool = allSongs.where((s) {
-          if (usedIds.contains(s.id) || filtered.any((f) => f.id == s.id)) return false;
+          if (usedIds.contains(s.id) || filtered.any((f) => f.id == s.id))
+            return false;
           final f = vibe.analyzeTrack(s);
           // Эвристика для недобора
           switch (mood) {
-            case 'happy': return f.valence >= 0.6 && f.energy >= 0.5;
-            case 'sad': return f.valence <= 0.4 && f.energy <= 0.5;
-            case 'energetic': return f.energy >= 0.7;
-            case 'calm': return f.energy <= 0.4;
-            case 'melancholic': return f.valence <= 0.45 && f.energy <= 0.4;
-            case 'aggressive': return f.energy >= 0.8;
-            default: return false;
+            case 'happy':
+              return f.valence >= 0.6 && f.energy >= 0.5;
+            case 'sad':
+              return f.valence <= 0.4 && f.energy <= 0.5;
+            case 'energetic':
+              return f.energy >= 0.7;
+            case 'calm':
+              return f.energy <= 0.4;
+            case 'melancholic':
+              return f.valence <= 0.45 && f.energy <= 0.4;
+            case 'aggressive':
+              return f.energy >= 0.8;
+            default:
+              return false;
           }
         }).toList();
         pool = [...filtered, ...pool];
@@ -1428,12 +1633,15 @@ class RecommendationService extends ChangeNotifier {
     return result;
   }
 
-  List<Song> _buildLocalMix(List<Song> allSongs, Set<String> usedSongIds, {int limit = 20}) {
+  List<Song> _buildLocalMix(List<Song> allSongs, Set<String> usedSongIds,
+      {int limit = 20}) {
     final bannedLower = _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
     bool isBanned(Song s) =>
         (s.artistId != null && _bannedArtists.contains(s.artistId)) ||
         (s.artist != null && bannedLower.contains(s.artist!.toLowerCase()));
-    final pool = allSongs.where((s) => s.isLocal && !usedSongIds.contains(s.id) && !isBanned(s)).toList();
+    final pool = allSongs
+        .where((s) => s.isLocal && !usedSongIds.contains(s.id) && !isBanned(s))
+        .toList();
     if (pool.isEmpty) return [];
     // No heavy scoring needed — local files have less metadata, just jitter + recency
     pool.shuffle();
@@ -1460,8 +1668,7 @@ class RecommendationService extends ChangeNotifier {
   /// Ensures artist diversity for a more varied listening experience.
   Future<List<Song>> _buildMoodMix(List<Song> allSongs, Set<String> usedSongIds,
       {int limit = 20}) async {
-    final pool =
-        allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
+    final pool = allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
     if (pool.isEmpty) return [];
 
     final hour = DateTime.now().hour;
@@ -1472,9 +1679,12 @@ class RecommendationService extends ChangeNotifier {
       final cached = bpmCache[s.id];
       if (cached != null) return cached;
       final g = (s.genre ?? '').toLowerCase();
-      if (g.contains('electronic') || g.contains('edm') || g.contains('house') ||
+      if (g.contains('electronic') ||
+          g.contains('edm') ||
+          g.contains('house') ||
           g.contains('techno')) return 128;
-      if (g.contains('hip hop') || g.contains('rap') || g.contains('trap')) return 85;
+      if (g.contains('hip hop') || g.contains('rap') || g.contains('trap'))
+        return 85;
       if (g.contains('rock') || g.contains('metal')) return 120;
       if (g.contains('jazz') || g.contains('blues')) return 90;
       if (g.contains('classical') || g.contains('ambient')) return 70;
@@ -1488,7 +1698,8 @@ class RecommendationService extends ChangeNotifier {
       final chillScore = 130 - bpm; // higher BPM → lower chill score
       final energyScore = bpm - 60;
       final base = calculateSongScore(s);
-      final score = wantChill ? chillScore * 0.7 + base : energyScore * 0.7 + base;
+      final score =
+          wantChill ? chillScore * 0.7 + base : energyScore * 0.7 + base;
       return MapEntry(s, score);
     }).toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -1498,7 +1709,8 @@ class RecommendationService extends ChangeNotifier {
     final result = <Song>[];
     for (final entry in scored) {
       if (result.length >= limit) break;
-      if (entry.key.artistId != null && seenArtists.contains(entry.key.artistId)) {
+      if (entry.key.artistId != null &&
+          seenArtists.contains(entry.key.artistId)) {
         continue;
       }
       if (entry.key.artistId != null) seenArtists.add(entry.key.artistId!);
@@ -1509,10 +1721,10 @@ class RecommendationService extends ChangeNotifier {
 
   /// Tempo Mix — sorts by BPM into three consecutive buckets (slow/mid/fast)
   /// so the mix gently ramps up and down like a DJ set. Ensures artist diversity.
-  Future<List<Song>> _buildTempoMix(List<Song> allSongs, Set<String> usedSongIds,
+  Future<List<Song>> _buildTempoMix(
+      List<Song> allSongs, Set<String> usedSongIds,
       {int limit = 25}) async {
-    final pool =
-        allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
+    final pool = allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
     if (pool.isEmpty) return [];
     final bpmCache = await _bpmForPool(pool);
 
@@ -1560,8 +1772,7 @@ class RecommendationService extends ChangeNotifier {
   /// 2010s, 2020s) picking the top-scored song per decade. Ensures artist diversity.
   List<Song> _buildEraMix(List<Song> allSongs, Set<String> usedSongIds,
       {int limit = 20}) {
-    final pool =
-        allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
+    final pool = allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
     if (pool.isEmpty) return [];
 
     int? eraOf(Song s) {
@@ -1581,9 +1792,7 @@ class RecommendationService extends ChangeNotifier {
       if (e != null) buckets[e].add(s);
     }
     // Sort each bucket by ML score, then round-robin across decades.
-    final sorted = buckets
-        .map((b) => _sortByScore(b, limit: 1000))
-        .toList();
+    final sorted = buckets.map((b) => _sortByScore(b, limit: 1000)).toList();
 
     // Deduplicate artists per decade
     List<Song> dedupByArtist(List<Song> bucket, {int maxPerArtist = 1}) {
@@ -1619,8 +1828,7 @@ class RecommendationService extends ChangeNotifier {
   /// Ensures artist diversity for a more varied listening experience.
   List<Song> _buildDeepCutMix(List<Song> allSongs, Set<String> usedSongIds,
       {int limit = 20}) {
-    final pool =
-        allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
+    final pool = allSongs.where((s) => !usedSongIds.contains(s.id)).toList();
     if (pool.isEmpty) return [];
 
     final playedIds = _recentlyPlayed.toSet();
@@ -1649,7 +1857,8 @@ class RecommendationService extends ChangeNotifier {
     final result = <Song>[];
     for (final entry in scored) {
       if (result.length >= limit) break;
-      if (entry.key.artistId != null && seenArtists.contains(entry.key.artistId)) {
+      if (entry.key.artistId != null &&
+          seenArtists.contains(entry.key.artistId)) {
         continue;
       }
       if (entry.key.artistId != null) seenArtists.add(entry.key.artistId!);
@@ -1679,19 +1888,18 @@ class RecommendationService extends ChangeNotifier {
                 !result.contains(s))
             .toList();
         if (candidates.isEmpty) continue;
-        final ranked = candidates
-            .map((s) {
-              var bonus = 0.0;
-              if (s.genre != null && topGenres.contains(s.genre)) bonus += 8;
-              // Prefer genres not yet used in this mix for diversity
-              if (s.genre != null && !usedGenres.contains(s.genre)) bonus += 5;
-              return MapEntry(s, calculateSongScore(s) + bonus);
-            })
-            .toList()
+        final ranked = candidates.map((s) {
+          var bonus = 0.0;
+          if (s.genre != null && topGenres.contains(s.genre)) bonus += 8;
+          // Prefer genres not yet used in this mix for diversity
+          if (s.genre != null && !usedGenres.contains(s.genre)) bonus += 5;
+          return MapEntry(s, calculateSongScore(s) + bonus);
+        }).toList()
           ..sort((a, b) => b.value.compareTo(a.value));
         if (ranked.isNotEmpty) {
           result.add(ranked.first.key);
-          if (ranked.first.key.genre != null) usedGenres.add(ranked.first.key.genre!);
+          if (ranked.first.key.genre != null)
+            usedGenres.add(ranked.first.key.genre!);
         }
         if (result.length >= limit) break;
       }
@@ -1727,61 +1935,62 @@ class RecommendationService extends ChangeNotifier {
     return out;
   }
 
-   List<Song> getLocalRecommendations({required List<Song> songs, int count = 20}) {
-     if (songs.isEmpty) return [];
-     if (songs.length <= count) return List<Song>.from(songs)..shuffle();
-     final rnd = Random();
-     final scored = songs.map((s) {
-       // calculateSongScore уже 0..1 (с novelty/shuffle-защитой от повторов),
-       // добавляем джиттер чтобы топ-20 не был детерминированным.
-       final score = calculateSongScore(s) * 10 + rnd.nextDouble() * 3;
-       return MapEntry(s, score);
-     }).toList();
-     scored.sort((a, b) => b.value.compareTo(a.value));
-     // Взвешенная доборка: топ-8 детерминированно, остальное — сэмплинг
-     // из топ-40% чтобы хвост ротировался, с капом 2 на артиста.
-     const anchor = 8;
-     final result = <Song>[];
-     final perArtist = <String, int>{};
-     for (final e in scored) {
-       if (result.length >= anchor) break;
-       final a = (e.key.artist ?? '').trim().toLowerCase();
-       if (a.isNotEmpty && (perArtist[a] ?? 0) >= 2) continue;
-       perArtist[a] = (perArtist[a] ?? 0) + 1;
-       result.add(e.key);
-     }
-     final rest = scored
-         .where((e) => !result.contains(e.key))
-         .take((songs.length * 0.4).ceil())
-         .toList();
-     while (result.length < count && rest.isNotEmpty) {
-       double total = 0;
-       for (final e in rest) {
-         total += exp(e.value / 4.0);
-       }
-       double roll = rnd.nextDouble() * total;
-       int pick = 0;
-       for (int i = 0; i < rest.length; i++) {
-         roll -= exp(rest[i].value / 4.0);
-         if (roll <= 0) {
-           pick = i;
-           break;
-         }
-       }
-       final song = rest.removeAt(pick).key;
-       final a = (song.artist ?? '').trim().toLowerCase();
-       if (a.isNotEmpty && (perArtist[a] ?? 0) >= 2 && rest.length > count) {
-         continue;
-       }
-       perArtist[a] = (perArtist[a] ?? 0) + 1;
-       result.add(song);
-     }
-     result.shuffle(rnd);
-     return result;
-   }
+  List<Song> getLocalRecommendations(
+      {required List<Song> songs, int count = 20}) {
+    if (songs.isEmpty) return [];
+    if (songs.length <= count) return List<Song>.from(songs)..shuffle();
+    final rnd = Random();
+    final scored = songs.map((s) {
+      // calculateSongScore уже 0..1 (с novelty/shuffle-защитой от повторов),
+      // добавляем джиттер чтобы топ-20 не был детерминированным.
+      final score = calculateSongScore(s) * 10 + rnd.nextDouble() * 3;
+      return MapEntry(s, score);
+    }).toList();
+    scored.sort((a, b) => b.value.compareTo(a.value));
+    // Взвешенная доборка: топ-8 детерминированно, остальное — сэмплинг
+    // из топ-40% чтобы хвост ротировался, с капом 2 на артиста.
+    const anchor = 8;
+    final result = <Song>[];
+    final perArtist = <String, int>{};
+    for (final e in scored) {
+      if (result.length >= anchor) break;
+      final a = (e.key.artist ?? '').trim().toLowerCase();
+      if (a.isNotEmpty && (perArtist[a] ?? 0) >= 2) continue;
+      perArtist[a] = (perArtist[a] ?? 0) + 1;
+      result.add(e.key);
+    }
+    final rest = scored
+        .where((e) => !result.contains(e.key))
+        .take((songs.length * 0.4).ceil())
+        .toList();
+    while (result.length < count && rest.isNotEmpty) {
+      double total = 0;
+      for (final e in rest) {
+        total += exp(e.value / 4.0);
+      }
+      double roll = rnd.nextDouble() * total;
+      int pick = 0;
+      for (int i = 0; i < rest.length; i++) {
+        roll -= exp(rest[i].value / 4.0);
+        if (roll <= 0) {
+          pick = i;
+          break;
+        }
+      }
+      final song = rest.removeAt(pick).key;
+      final a = (song.artist ?? '').trim().toLowerCase();
+      if (a.isNotEmpty && (perArtist[a] ?? 0) >= 2 && rest.length > count) {
+        continue;
+      }
+      perArtist[a] = (perArtist[a] ?? 0) + 1;
+      result.add(song);
+    }
+    result.shuffle(rnd);
+    return result;
+  }
 
-   List<String> getRecommendedArtists({int limit = 10}) => _getTopArtists(limit);
-   List<String> getRecommendedGenres({int limit = 5}) => _getTopGenres(limit);
+  List<String> getRecommendedArtists({int limit = 10}) => _getTopArtists(limit);
+  List<String> getRecommendedGenres({int limit = 5}) => _getTopGenres(limit);
 
   Map<String, dynamic> getListeningStats() {
     int totalPlays = 0;
@@ -1870,15 +2079,19 @@ class RecommendationService extends ChangeNotifier {
     // Deduplicate and filter banned artists
     final seenIds = <String>{};
     final moodDrift = _moodDrift;
-    final bannedNamesLower = _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
+    final bannedNamesLower =
+        _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
     final uniqueSongs = songs.where((s) {
       if (!seenIds.add(s.id)) return false;
-      if (s.artistId != null && _bannedArtists.contains(s.artistId)) return false;
-      if (s.artist != null && bannedNamesLower.contains(s.artist!.toLowerCase())) return false;
+      if (s.artistId != null && _bannedArtists.contains(s.artistId))
+        return false;
+      if (s.artist != null &&
+          bannedNamesLower.contains(s.artist!.toLowerCase())) return false;
       // Respect short-lived mood-drift bans (e.g. a genre that was skipped
       // 3+ times in a short window).
       if (moodDrift != null) {
-        if (s.artistId != null && moodDrift.isTempBanned(s.artistId!, 'artist')) {
+        if (s.artistId != null &&
+            moodDrift.isTempBanned(s.artistId!, 'artist')) {
           return false;
         }
         if (s.genre != null && moodDrift.isTempBanned(s.genre!, 'genre')) {
@@ -1899,7 +2112,8 @@ class RecommendationService extends ChangeNotifier {
     final itemSimScores = itemSim != null && itemSim.isReady
         ? itemSim.aggregateForSeeds(_recentlyPlayed.take(30))
         : <String, double>{};
-    final moodAdjustments = moodDrift != null ? moodDrift.getPlaylistAdjustments() : null;
+    final moodAdjustments =
+        moodDrift != null ? moodDrift.getPlaylistAdjustments() : null;
     final moodEnergyMax = moodAdjustments?['energyMax'] as double?;
     final moodMoodFilter = moodAdjustments?['moodFilter'] as String?;
     final sorted = (uniqueSongs.map((s) {
@@ -1922,13 +2136,16 @@ class RecommendationService extends ChangeNotifier {
       }
       double t = 0.0;
       if (timeHistory != null) {
-        t = (timeHistory.getTimeBonus(s.id, hour) / 50).clamp(0.0, 0.2) * timeWeight;
+        t = (timeHistory.getTimeBonus(s.id, hour) / 50).clamp(0.0, 0.2) *
+            timeWeight;
       }
       double mood = 0.0;
       if (moodEnergyMax != null || moodMoodFilter != null) {
         final songVibe = vibe.analyzeTrack(s);
-        final fitsEnergy = moodEnergyMax == null || songVibe.energy <= moodEnergyMax;
-        final fitsMood = moodMoodFilter == null || vibe.detectMood(songVibe).mood.name == moodMoodFilter;
+        final fitsEnergy =
+            moodEnergyMax == null || songVibe.energy <= moodEnergyMax;
+        final fitsMood = moodMoodFilter == null ||
+            vibe.detectMood(songVibe).mood.name == moodMoodFilter;
         if (fitsEnergy && fitsMood) {
           mood = moodWeight;
         }
@@ -1940,7 +2157,7 @@ class RecommendationService extends ChangeNotifier {
       }
       return MapEntry(s, base + j + v + f + m + t + mood + itemSim);
     }).toList()
-          ..sort((a, b) => b.value.compareTo(a.value)));
+      ..sort((a, b) => b.value.compareTo(a.value)));
 
     // Artist diversity enforcement: max 2 per artist to prevent Wiz Khalifa spam
     // Apply for limit >= 10 (feeds/mixes), skip for tiny mixes where genre/artist is intentional
@@ -2075,18 +2292,22 @@ class RecommendationService extends ChangeNotifier {
 
   List<String> _getTopArtists(int limit) {
     if (_artistAffinity.isEmpty) return [];
-    final bannedNamesLower = _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
+    final bannedNamesLower =
+        _bannedArtistsNames.map((n) => n.toLowerCase()).toSet();
+    final nonMusicOnly = _nonMusicOnlyArtistNamesLower();
     return (_artistAffinity.entries.toList()
           ..sort((a, b) => b.value.compareTo(a.value)))
-        .where((e) => !bannedNamesLower.contains(e.key.toLowerCase()))
+        .where((e) {
+          final n = e.key.toLowerCase();
+          return !bannedNamesLower.contains(n) && !nonMusicOnly.contains(n);
+        })
         .take(limit)
         .map((e) => e.key)
         .toList();
   }
 
   /// Public: returns top N favorite artists by affinity score.
-  List<String> getTopFavoriteArtists({int limit = 10}) =>
-      _getTopArtists(limit);
+  List<String> getTopFavoriteArtists({int limit = 10}) => _getTopArtists(limit);
 
   List<String> _getTopGenres(int limit) {
     if (_genreAffinity.isEmpty) return [];
@@ -2301,7 +2522,8 @@ class SongProfile {
         ..hourlyPlays = (json['hourlyPlays'] as Map<String, dynamic>?)
                 ?.entries
                 .where((e) => int.tryParse(e.key) != null)
-                .map((e) => MapEntry(int.parse(e.key), (e.value as num).toInt()))
+                .map(
+                    (e) => MapEntry(int.parse(e.key), (e.value as num).toInt()))
                 .fold<Map<int, int>>({}, (m, e) => m..[e.key] = e.value) ??
             {};
 }

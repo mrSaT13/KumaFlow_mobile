@@ -32,6 +32,7 @@ import '../services/audiobookshelf_service.dart';
 import '../services/player_ui_settings_service.dart';
 import '../services/ai_mix_service.dart';
 import '../services/offline_service.dart';
+import '../services/song_color_service.dart';
 import '../services/remote_control/remote_discovery.dart';
 import '../services/remote_control/remote_device.dart';
 import '../services/remote_control/remote_notify.dart';
@@ -71,6 +72,16 @@ class _MainScreenState extends State<MainScreen> {
   PlayerProvider? _noticePlayer;
   String? _lastNotice;
   DateTime _lastNoticeAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _lastSongColorKey;
+
+  void _onPlayerChangedForSongColor() {
+    final song = _noticePlayer?.currentSong;
+    final key =
+        song == null ? null : '${song.id}|${song.coverArt}|${song.genre}';
+    if (key == _lastSongColorKey) return;
+    _lastSongColorKey = key;
+    unawaited(SongColorService().updateForSong(song));
+  }
 
   void _onPlayerNotice() {
     if (!mounted) return;
@@ -262,6 +273,7 @@ class _MainScreenState extends State<MainScreen> {
         .removeListener(_onAbsToggled);
     try {
       _noticePlayer?.userNotice.removeListener(_onPlayerNotice);
+      _noticePlayer?.removeListener(_onPlayerChangedForSongColor);
     } catch (_) {}
     try {
       OfflineService().removeListener(_onOfflineChanged);
@@ -288,6 +300,8 @@ class _MainScreenState extends State<MainScreen> {
     try {
       _noticePlayer = Provider.of<PlayerProvider>(context, listen: false);
       _noticePlayer!.userNotice.addListener(_onPlayerNotice);
+      _noticePlayer!.addListener(_onPlayerChangedForSongColor);
+      _onPlayerChangedForSongColor();
     } catch (_) {}
     try {
       OfflineService().addListener(_onOfflineChanged);

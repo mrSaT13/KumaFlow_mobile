@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
+import 'audio_visualizer_service.dart';
 
 /// iOS/background-service audio handler.
 ///
@@ -23,6 +24,7 @@ import 'package:just_audio/just_audio.dart';
 /// song changes to push metadata up to the lock screen / Control Center.
 class KumaFlowAudioHandler extends BaseAudioHandler with SeekHandler {
   final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<int?>? _sessionIdSub;
   static const _pitchChannel = MethodChannel('com.kumaflow.app/pitch');
 
   /// Exposed so [PlayerProvider] can still call setUrl, play, pause, seek, etc.
@@ -49,6 +51,12 @@ class KumaFlowAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.playbackEventStream
         .map(_buildPlaybackState)
         .pipe(playbackState);
+
+    // Сессия ExoPlayer для нативного Visualizer (реакция V3-волны на звук).
+    AudioVisualizerService.instance.setSessionId(_player.androidAudioSessionId);
+    _sessionIdSub = _player.androidAudioSessionIdStream.listen(
+      (id) => AudioVisualizerService.instance.setSessionId(id),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -194,6 +202,8 @@ class KumaFlowAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
     if (name == 'dispose') {
+      await _sessionIdSub?.cancel();
+      AudioVisualizerService.instance.setSessionId(null);
       await _player.dispose();
     } else if (name == 'toggleFavorite') {
       if (onToggleFavorite != null) {

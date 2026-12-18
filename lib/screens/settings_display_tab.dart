@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'dart:async';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/player_ui_settings_service.dart';
+import '../services/song_color_service.dart';
 import '../widgets/wave/wave_mood.dart';
 import '../services/theme_service.dart';
 import '../services/locale_service.dart';
@@ -1790,6 +1791,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
   }
 
   Widget _buildColorPicker() {
+    const autoColor = PlayerUiSettingsService.progressBarAutoColor;
     final colors = [
       0xFF4E8CA8,
       0xFFFF6B00,
@@ -1801,46 +1803,106 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
       0xFFFF2D55,
       0xFFAF52DE,
     ];
+    final autoSelected = _progressBarColor == autoColor;
 
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: colors.map((color) {
-        final isSelected = _progressBarColor == color;
-        return GestureDetector(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
           onTap: () {
-            setState(() => _progressBarColor = color);
-            _playerUiSettings.setProgressBarColor(color);
+            setState(() => _progressBarColor = autoColor);
+            _playerUiSettings.setProgressBarColor(autoColor);
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            width: 36,
-            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: Color(color),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: isSelected ? Colors.white : Colors.transparent,
-                width: 3,
+              gradient: const LinearGradient(
+                colors: [
+                  Color(0xFF7C3AED),
+                  Color(0xFFFF1744),
+                  Color(0xFFFFBF00),
+                  Color(0xFF00C7BE),
+                ],
               ),
-              boxShadow: isSelected
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: autoSelected ? Colors.white : Colors.transparent,
+                width: 2,
+              ),
+              boxShadow: autoSelected
                   ? [
                       BoxShadow(
-                        color: Color(color).withValues(alpha: 0.5),
-                        blurRadius: 8,
-                        spreadRadius: 2,
+                        color: const Color(0xFF7C3AED).withValues(alpha: 0.45),
+                        blurRadius: 10,
+                        spreadRadius: 1,
                       )
                     ]
                   : null,
             ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.auto_awesome_rounded, size: 16, color: Colors.white),
+                SizedBox(width: 6),
+                Text(
+                  'Авто (динамический)',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
-      }).toList(),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: colors.map((color) {
+            final isSelected = _progressBarColor == color;
+            return GestureDetector(
+              onTap: () {
+                setState(() => _progressBarColor = color);
+                _playerUiSettings.setProgressBarColor(color);
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: Color(color),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected ? Colors.white : Colors.white24,
+                    width: isSelected ? 3 : 1,
+                  ),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: Color(color).withValues(alpha: 0.5),
+                            blurRadius: 8,
+                            spreadRadius: 2,
+                          )
+                        ]
+                      : null,
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 
   Widget _buildProgressBarPreview() {
     final isDark = _isDark;
+    final previewColor =
+        _progressBarColor == PlayerUiSettingsService.progressBarAutoColor
+            ? (SongColorService().currentColor.value ?? const Color(0xFF4E8CA8))
+            : Color(_progressBarColor);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1881,7 +1943,7 @@ class _SettingsDisplayTabState extends State<SettingsDisplayTab> {
                     : Duration.zero,
                 curve: Curves.easeOutCubic,
                 decoration: BoxDecoration(
-                  color: Color(_progressBarColor),
+                  color: previewColor,
                   borderRadius: BorderRadius.circular(
                     _progressBarStyle == 'rounded' ? 999 : 0,
                   ),

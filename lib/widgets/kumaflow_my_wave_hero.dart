@@ -27,9 +27,11 @@ class KumaFlowMyWaveHero extends StatefulWidget {
   final String? currentTrackArtist;
   final String? coverUrl;
   final bool isTv;
+
   /// Версия фильтров волны: home увеличивает после закрытия шторки
   /// «Настроить», hero перезагружает пилюли из prefs.
   final int filtersVersion;
+
   /// Генерация волны в полёте: вместо play рисуем спиннер (как на ПК).
   final bool isGenerating;
 
@@ -51,7 +53,8 @@ class KumaFlowMyWaveHero extends StatefulWidget {
   State<KumaFlowMyWaveHero> createState() => _KumaFlowMyWaveHeroState();
 }
 
-class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTickerProviderStateMixin {
+class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero>
+    with SingleTickerProviderStateMixin {
   Color _dominantColor = const Color(0xFF1A0A2E);
   Color _accentColor = const Color(0xFF0D1B3E);
   late AnimationController _gradientController;
@@ -63,16 +66,22 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
   Color _getGenreColor(String genreName) => waveGenreColor(genreName);
 
   List<Color> _getGenreGradientColors() {
-    final genres = widget.songs.map((s) => s.genre).whereType<String>().where((g) => g.isNotEmpty).toList();
+    final genres = widget.songs
+        .map((s) => s.genre)
+        .whereType<String>()
+        .where((g) => g.isNotEmpty)
+        .toList();
     if (genres.isEmpty) return [_dominantColor, _accentColor];
     final freq = <String, int>{};
     for (final g in genres) {
       final lower = g.toLowerCase();
       freq[lower] = (freq[lower] ?? 0) + 1;
     }
-    final sorted = freq.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final sorted = freq.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
     final top = sorted.take(3).map((e) => _getGenreColor(e.key)).toList();
-    if (top.length == 1) return [top[0], Color.lerp(top[0], Colors.black, 0.25)!];
+    if (top.length == 1)
+      return [top[0], Color.lerp(top[0], Colors.black, 0.25)!];
     if (top.length == 2) return [top[0], top[1]];
     return top;
   }
@@ -125,16 +134,14 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
   /// флюид, v3 — шейдер vibe с десктопа (для мощных, с фолбэком на v2).
   Widget _waveBg(List<Color> genreGrad, bool isDark) {
     return ValueListenableBuilder<String>(
-      valueListenable:
-          PlayerUiSettingsService().homeMyWaveVariantNotifier,
+      valueListenable: PlayerUiSettingsService().homeMyWaveVariantNotifier,
       builder: (ctx, variant, _) {
         if (variant == 'v1') return const SizedBox.expand();
         if (variant == 'v3') {
           return Consumer2<PlayerProvider, MLService>(
             builder: (ctx, p, ml, _) {
               final cur = p.currentSong;
-              final like =
-                  cur == null ? null : ml.ratings[cur.id]?.like;
+              final like = cur == null ? null : ml.ratings[cur.id]?.like;
               return VibeWaveBackground(
                 accent: _dominantColor,
                 genre: cur?.genre,
@@ -190,12 +197,10 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
   Future<void> _loadResume() async {
     KumaFlowBrainResume? info;
     try {
-      final bridge =
-          Provider.of<KumaFlowBrainBridge>(context, listen: false);
+      final bridge = Provider.of<KumaFlowBrainBridge>(context, listen: false);
       if (bridge.isActive) {
-        info = await bridge
-            .fetchResumeInfo()
-            .timeout(const Duration(seconds: 7));
+        info =
+            await bridge.fetchResumeInfo().timeout(const Duration(seconds: 7));
       }
     } catch (_) {
       info = null;
@@ -220,9 +225,7 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
     WaveSeed? seed;
     try {
       if (bridge != null && bridge.isActive) {
-        seed = await bridge
-            .fetchWaveSeed()
-            .timeout(const Duration(seconds: 5));
+        seed = await bridge.fetchWaveSeed().timeout(const Duration(seconds: 5));
       }
     } catch (_) {
       seed = null;
@@ -351,7 +354,8 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                 onTap: _clearFilters,
                 child: const Padding(
                   padding: EdgeInsets.all(4),
-                  child: Icon(Icons.close_rounded, color: Colors.white, size: 14),
+                  child:
+                      Icon(Icons.close_rounded, color: Colors.white, size: 14),
                 ),
               ),
             ],
@@ -404,7 +408,8 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                 onTap: _clearSeed,
                 child: const Padding(
                   padding: EdgeInsets.all(4),
-                  child: Icon(Icons.close_rounded, color: Colors.white, size: 14),
+                  child:
+                      Icon(Icons.close_rounded, color: Colors.white, size: 14),
                 ),
               ),
             ],
@@ -432,9 +437,9 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
             // Свой слот не предлагаем продолжать (мост уже отфильтровал
             // по ownDeviceId, это второй рубеж — на случай гонки UUID).
             try {
-              final own = Provider.of<KumaFlowBrainBridge>(context,
-                      listen: false)
-                  .ownDeviceId;
+              final own =
+                  Provider.of<KumaFlowBrainBridge>(context, listen: false)
+                      .ownDeviceId;
               if (own != null &&
                   own.isNotEmpty &&
                   r.deviceId.isNotEmpty &&
@@ -445,17 +450,14 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
             final title = r.title.isNotEmpty ? r.title : 'трек';
             // Имя из веба (/api/me/devices display_name), иначе метка.
             final from = r.fromLabel.isNotEmpty ? ' с ${r.fromLabel}' : '';
-            final age =
-                r.ageLabel.isNotEmpty ? ' • ${r.ageLabel}' : '';
+            final age = r.ageLabel.isNotEmpty ? ' • ${r.ageLabel}' : '';
             return Container(
               constraints: const BoxConstraints(maxWidth: 320),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.35),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35)),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -510,7 +512,9 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
   @override
   void initState() {
     super.initState();
-    _gradientController = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat(reverse: true);
+    _gradientController =
+        AnimationController(vsync: this, duration: const Duration(seconds: 4))
+          ..repeat(reverse: true);
     _extractColors();
     _loadFilters();
     _loadResume();
@@ -560,9 +564,12 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
         provider,
         maximumColorCount: 8,
         size: const Size(80, 80),
+        filters: const [],
       );
-      final dom = paletteGenerator.dominantColor?.color ?? const Color(0xFF1A0A2E);
-      final vib = paletteGenerator.vibrantColor?.color ?? const Color(0xFF0D1B3E);
+      final dom =
+          paletteGenerator.dominantColor?.color ?? const Color(0xFF1A0A2E);
+      final vib =
+          paletteGenerator.vibrantColor?.color ?? const Color(0xFF0D1B3E);
       _paletteCache[widget.coverUrl!] = [dom, vib];
       if (_paletteCache.length > 50) {
         _paletteCache.remove(_paletteCache.keys.first);
@@ -583,7 +590,8 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isNoCover = widget.coverUrl == null || widget.coverUrl!.isEmpty;
-    final isLandscape = !widget.isTv && MediaQuery.of(context).orientation == Orientation.landscape;
+    final isLandscape = !widget.isTv &&
+        MediaQuery.of(context).orientation == Orientation.landscape;
     final isTv = widget.isTv;
     // ТВ: высота больше для 10ft UI, телефон-горизонталь — компакт
     final double cardHeight = isTv ? 360 : (isLandscape ? 170 : 280);
@@ -598,8 +606,11 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
           builder: (ctx2, _) {
             final anim = _gradientController.value;
             final genreGrad = _getGenreGradientColors();
-            final begin = isNoCover ? Alignment(-1 + anim * 0.6, -1) : Alignment.topLeft;
-            final end = isNoCover ? Alignment(1, 1 - anim * 0.6) : Alignment.bottomRight;
+            final begin =
+                isNoCover ? Alignment(-1 + anim * 0.6, -1) : Alignment.topLeft;
+            final end = isNoCover
+                ? Alignment(1, 1 - anim * 0.6)
+                : Alignment.bottomRight;
             // V3 светлая: подложка почти белая, флюид рисует _waveBg.
             final gradColors = !isDark
                 ? [
@@ -610,10 +621,20 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                 : isNoCover
                     ? [
                         Color.lerp(genreGrad.first, genreGrad.last, anim)!,
-                        Color.lerp(genreGrad.length > 1 ? genreGrad[1] : _accentColor, const Color(0xFF7C3AED), 0.5 + anim * 0.3)!,
-                        Color.lerp(genreGrad.first.withValues(alpha: 0.8), genreGrad.last, 1 - anim)!,
+                        Color.lerp(
+                            genreGrad.length > 1 ? genreGrad[1] : _accentColor,
+                            const Color(0xFF7C3AED),
+                            0.5 + anim * 0.3)!,
+                        Color.lerp(genreGrad.first.withValues(alpha: 0.8),
+                            genreGrad.last, 1 - anim)!,
                       ]
-                    : (genreGrad.length >= 2 ? genreGrad : [_dominantColor, _accentColor, _dominantColor.withValues(alpha: 0.8)]);
+                    : (genreGrad.length >= 2
+                        ? genreGrad
+                        : [
+                            _dominantColor,
+                            _accentColor,
+                            _dominantColor.withValues(alpha: 0.8)
+                          ]);
 
             Widget buildCard() {
               return Container(
@@ -621,9 +642,13 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                 height: cardHeight,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(cardRadius),
-                  gradient: LinearGradient(begin: begin, end: end, colors: gradColors),
+                  gradient: LinearGradient(
+                      begin: begin, end: end, colors: gradColors),
                   boxShadow: [
-                    BoxShadow(color: _dominantColor.withValues(alpha: 0.4), blurRadius: isTv ? 28 : 20, offset: const Offset(0, 8)),
+                    BoxShadow(
+                        color: _dominantColor.withValues(alpha: 0.4),
+                        blurRadius: isTv ? 28 : 20,
+                        offset: const Offset(0, 8)),
                   ],
                 ),
                 child: Stack(
@@ -635,7 +660,9 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                             borderRadius: BorderRadius.circular(cardRadius),
                             child: ClipRect(
                               child: BackdropFilter(
-                                filter: ImageFilter.blur(sigmaX: isTv ? 20 : 16, sigmaY: isTv ? 20 : 16),
+                                filter: ImageFilter.blur(
+                                    sigmaX: isTv ? 20 : 16,
+                                    sigmaY: isTv ? 20 : 16),
                                 child: CachedNetworkImage(
                                   imageUrl: widget.coverUrl!,
                                   fit: BoxFit.cover,
@@ -654,7 +681,7 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                         child: RepaintBoundary(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(cardRadius),
-                                child: _waveBg(genreGrad, isDark),
+                            child: _waveBg(genreGrad, isDark),
                           ),
                         ),
                       ),
@@ -675,7 +702,10 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                                   alignment: Alignment.centerRight,
                                   child: Text(
                                     '${widget.songs.length} треков',
-                                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13),
+                                    style: TextStyle(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.7),
+                                        fontSize: 13),
                                   ),
                                 );
                               },
@@ -683,13 +713,22 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                           const Spacer(),
                           if (widget.currentTrackTitle == null)
                             Center(
-                              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: const [
-                                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
-                                SizedBox(width: 4),
-                                Text('Моя волна', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
-                              ]),
+                              child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: const [
+                                    Icon(Icons.play_arrow_rounded,
+                                        color: Colors.white, size: 28),
+                                    SizedBox(width: 4),
+                                    Text('Моя волна',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.5)),
+                                  ]),
                             ),
-                          if (widget.currentTrackTitle == null) const SizedBox(height: 12),
+                          if (widget.currentTrackTitle == null)
+                            const SizedBox(height: 12),
                           if (widget.currentTrackTitle != null) ...[
                             Row(
                               children: [
@@ -706,7 +745,8 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         widget.currentTrackTitle!,
@@ -724,7 +764,8 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            color: Colors.white.withValues(alpha: 0.7),
+                                            color: Colors.white
+                                                .withValues(alpha: 0.7),
                                             fontSize: 14,
                                           ),
                                         ),
@@ -746,17 +787,26 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                               children: [
                                 if (widget.onShuffle != null)
                                   ValueListenableBuilder<bool>(
-                                    valueListenable: PlayerUiSettingsService().homeShowMyWaveShuffleNotifier,
+                                    valueListenable: PlayerUiSettingsService()
+                                        .homeShowMyWaveShuffleNotifier,
                                     builder: (_, showShuffle, __) {
-                                      if (!showShuffle) return const SizedBox.shrink();
+                                      if (!showShuffle)
+                                        return const SizedBox.shrink();
                                       return Row(children: [
                                         GestureDetector(
                                           onTap: widget.onShuffle,
                                           child: Container(
                                             width: 40,
                                             height: 40,
-                                            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(20)),
-                                            child: const Icon(Icons.shuffle_rounded, color: Colors.white, size: 20),
+                                            decoration: BoxDecoration(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.2),
+                                                borderRadius:
+                                                    BorderRadius.circular(20)),
+                                            child: const Icon(
+                                                Icons.shuffle_rounded,
+                                                color: Colors.white,
+                                                size: 20),
                                           ),
                                         ),
                                         const SizedBox(width: 16),
@@ -769,21 +819,51 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                                     final isThisWavePlaying = isWavePlayingNow(
                                       isPlaying: player.isPlaying,
                                       currentSongId: curId,
-                                      heroIds: [for (final s in widget.songs) s.id],
+                                      heroIds: [
+                                        for (final s in widget.songs) s.id
+                                      ],
                                       queueName: player.currentQueueName,
                                     );
                                     return GestureDetector(
-                                      onTap: isThisWavePlaying ? player.pause : widget.onPlay,
+                                      onTap: isThisWavePlaying
+                                          ? player.pause
+                                          : widget.onPlay,
                                       child: Container(
                                         width: playSize,
                                         height: playSize,
-                                        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2))]),
+                                        decoration: const BoxDecoration(
+                                            color: Colors.white,
+                                            shape: BoxShape.circle,
+                                            boxShadow: [
+                                              BoxShadow(
+                                                  color: Colors.black26,
+                                                  blurRadius: 8,
+                                                  offset: Offset(0, 2))
+                                            ]),
                                         child: AnimatedSwitcher(
-                                          duration: const Duration(milliseconds: 250),
-                                          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                                          duration:
+                                              const Duration(milliseconds: 250),
+                                          transitionBuilder: (c, a) =>
+                                              ScaleTransition(
+                                                  scale: a, child: c),
                                           child: widget.isGenerating
-                                              ? SizedBox(key: const ValueKey('gen'), width: playIconSize * 0.6, height: playIconSize * 0.6, child: const CircularProgressIndicator(strokeWidth: 3, color: Colors.black))
-                                              : Icon(isThisWavePlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, key: ValueKey(isThisWavePlaying), color: Colors.black, size: playIconSize),
+                                              ? SizedBox(
+                                                  key: const ValueKey('gen'),
+                                                  width: playIconSize * 0.6,
+                                                  height: playIconSize * 0.6,
+                                                  child:
+                                                      const CircularProgressIndicator(
+                                                          strokeWidth: 3,
+                                                          color: Colors.black))
+                                              : Icon(
+                                                  isThisWavePlaying
+                                                      ? Icons.pause_rounded
+                                                      : Icons
+                                                          .play_arrow_rounded,
+                                                  key: ValueKey(
+                                                      isThisWavePlaying),
+                                                  color: Colors.black,
+                                                  size: playIconSize),
                                         ),
                                       ),
                                     );
@@ -794,9 +874,26 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                                   GestureDetector(
                                     onTap: widget.onCustomize,
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(20)),
-                                      child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.tune_rounded, color: Colors.white, size: 16), SizedBox(width: 6), Text('Настроить', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500))]),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 8),
+                                      decoration: BoxDecoration(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.2),
+                                          borderRadius:
+                                              BorderRadius.circular(20)),
+                                      child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.tune_rounded,
+                                                color: Colors.white, size: 16),
+                                            SizedBox(width: 6),
+                                            Text('Настроить',
+                                                style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w500))
+                                          ]),
                                     ),
                                   ),
                                 ],
@@ -835,13 +932,14 @@ class _KumaFlowMyWaveHeroState extends State<KumaFlowMyWaveHero> with SingleTick
                         top: 0,
                         bottom: 0,
                         child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: isTv ? 12 : 8),
+                          padding:
+                              EdgeInsets.symmetric(horizontal: isTv ? 12 : 8),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(radius),
                             child: Opacity(
                               opacity: isTv ? 0.62 : 0.52,
                               child: RepaintBoundary(
-                            child: _waveBg(genreGrad, isDark),
+                                child: _waveBg(genreGrad, isDark),
                               ),
                             ),
                           ),

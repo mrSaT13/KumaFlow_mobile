@@ -8,6 +8,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/ml/ml_types.dart';
 import 'ml_json_store.dart';
 
+Future<List<String>> _encodeMlParts(
+  Map<String, TrackRating> ratings,
+  MLProfile profile,
+  List<PlayEvent> history,
+) {
+  return Isolate.run<List<String>>(() {
+    return <String>[
+      jsonEncode(ratings.map((k, v) => MapEntry(k, v.toJson()))),
+      jsonEncode(profile.toJson()),
+      jsonEncode(history.map((e) => e.toJson()).toList()),
+    ];
+  });
+}
+
 class MLStore {
   late SharedPreferences _prefs;
   Map<String, TrackRating> _ratings = {};
@@ -154,13 +168,11 @@ class MLStore {
       final history = List<PlayEvent>.from(_listeningHistory);
       List<String> parts;
       try {
-        parts = await Isolate.run<List<String>>(() {
-          return <String>[
-            jsonEncode(ratings.map((k, v) => MapEntry(k, v.toJson()))),
-            jsonEncode(profile.toJson()),
-            jsonEncode(history.map((e) => e.toJson()).toList()),
-          ];
-        });
+        // Отдельная top-level функция: замыкание внутри метода-инстанса
+        // захватывало контекст MLStore с Timer/_saveDebounce, а он не
+        // отправляется в изолят → encode падал inline на главный поток
+        // (2–2.6с фриза на 59k рейтингов).
+        parts = await _encodeMlParts(ratings, profile, history);
       } catch (e) {
         // Изолят недоступен (web/ограничения) — старый путь, но не теряем данные.
         debugPrint('[MLStore] isolate encode failed, inline: $e');
